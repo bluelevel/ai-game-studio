@@ -128,8 +128,70 @@ const sfx = (() => {
     osc.start(t);
     osc.stop(t + dur + 0.02);
   }
+  // ----- 배경음악: 곡을 박자마다 0.15초씩 미리 예약해 두는 작은 연주기 -----
+  let noise = null;
+  function voice(c, out, freq, t, dur, type, vol) {
+    const g = c.createGain();
+    g.gain.setValueAtTime(vol, t);
+    g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+    g.connect(out);
+    if (type === 'hat') {                                                    // 짧은 잡음 = 찰랑
+      noise = noise || (() => {
+        const b = c.createBuffer(1, c.sampleRate * 0.1, c.sampleRate);
+        const d = b.getChannelData(0);
+        for (let i = 0; i < d.length; i++) d[i] = ((i * 1103515245 + 12345) % 2001) / 1000 - 1;   // 소리용 잡음 (난수 불필요)
+        return b;
+      })();
+      const src = c.createBufferSource();
+      const hp = c.createBiquadFilter();
+      hp.type = 'highpass'; hp.frequency.value = 6000;
+      src.buffer = noise;
+      src.connect(hp).connect(g);
+      src.start(t); src.stop(t + dur + 0.02);
+      return;
+    }
+    const osc = c.createOscillator();
+    osc.type = type;
+    osc.frequency.setValueAtTime(freq, t);
+    osc.connect(g);
+    osc.start(t); osc.stop(t + dur + 0.02);
+  }
+  const music = { song: null, bus: null, timer: 0, next: 0, step: 0, rate: 1, token: 0 };
+  function musicStop(fade = 0.25) {
+    clearTimeout(music.timer);
+    music.song = null;
+    const b = music.bus;
+    music.bus = null;
+    if (!b || !ctx) return;
+    const t = ctx.currentTime;
+    b.gain.cancelScheduledValues(t);
+    b.gain.setValueAtTime(b.gain.value, t);
+    b.gain.linearRampToValueAtTime(0.0001, t + fade);
+    setTimeout(() => b.disconnect(), fade * 1000 + 300);
+  }
+  function pump() {
+    const song = music.song;
+    if (!song) return;
+    if (music.token !== runToken) { musicStop(0.1); return; }                // 화면을 떠나면 멈춘다
+    const c = audio();
+    if (c && c.state === 'running') {
+      if (!music.bus) { music.bus = c.createGain(); music.bus.gain.value = 1; music.bus.connect(c.destination); }
+      if (music.next < c.currentTime) music.next = c.currentTime + 0.03;   // 멈췄다 돌아오면 밀린 음은 건너뛴다
+      while (music.next < c.currentTime + 0.15) {
+        song.play(music.step, music.next, (f, dur, type, vol) => voice(c, music.bus, f, music.next, dur, type, vol));
+        music.next += song.step / music.rate;
+        music.step++;
+      }
+    }
+    music.timer = setTimeout(pump, 40);
+  }
+
   return {
     unlock: audio,                                                           // 첫 터치에서 소리 장치를 깨운다
+    // 곡 시작 — token 이 바뀌면(화면을 떠나면) 저절로 멈춘다
+    music(song, token) { musicStop(0.05); Object.assign(music, { song, token, step: 0, next: 0, rate: 1 }); pump(); },
+    musicRate(r) { music.rate = r; },                                        // 빠르기 배율 (룰렛 속도·부스터)
+    musicStop,
     tick() { tone(1500, 0.03, 'square', 0.05); },                            // 룰렛 칸 넘어가는 소리
     step() { tone(560, 0.05, 'triangle', 0.08); },                           // 사다리 꺾일 때
     hoof() { tone(150, 0.06, 'triangle', 0.1, 0, 70); },                     // 달리는 발소리
@@ -144,6 +206,67 @@ const sfx = (() => {
     },
   };
 })();
+
+/* ================= 게임별 배경음악 (직접 지은 짧은 반복곡) ================= */
+// 'C5' 같은 음 이름 → 주파수. '.' 은 쉼표
+const hz = (nm) => {
+  const m = /^([A-G])(#?)(\d)$/.exec(nm);
+  if (!m) return 0;
+  const k = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 }[m[1]] + (m[2] ? 1 : 0);
+  return 440 * Math.pow(2, (k + 12 * (+m[3] + 1) - 69) / 12);
+};
+const seq = (txt) => txt.trim().split(/\s+/).filter((x) => x !== '|').map(hz);
+const SONGS = {
+  // 사다리: 통통 튀는 산책곡 (다장조)
+  ladder: (() => {
+    const lead = seq(`E5 . G5 E5 D5 . C5 . | D5 E5 G5 . E5 . . . | A5 . A5 G5 F5 . A5 . | G5 . F5 D5 B4 . C5 .
+                      E5 . G5 E5 D5 . C5 . | D5 E5 G5 . A5 . G5 . | F5 . E5 . D5 . B4 . | C5 . G4 . C5 . . .`);
+    const bass = seq(`C3 . G3 . C3 . G3 . | C3 . G3 . C3 . E3 . | F2 . C3 . F2 . C3 . | G2 . D3 . G2 . C3 .
+                      C3 . G3 . C3 . G3 . | C3 . G3 . F2 . C3 . | F2 . C3 . G2 . D3 . | C3 . G2 . C3 . . .`);
+    return {
+      step: 0.19,
+      play(i, t, v) {
+        const k = i % lead.length;
+        if (lead[k]) v(lead[k], 0.14, 'triangle', 0.09);
+        if (bass[k]) v(bass[k], 0.11, 'square', 0.03);
+        if (k % 2 === 1) v(0, 0.03, 'hat', 0.025);
+      },
+    };
+  })(),
+  // 룰렛: 서커스 왈츠 (가단조, 3박) — 판이 느려지면 음악도 같이 느려진다
+  roulette: (() => {
+    const lead = seq(`E5 . A5 . C6 . | B5 A5 G#5 . A5 . | F5 . A5 . D6 . | C6 A5 F5 . D5 .
+                      E5 . G#5 . B5 . | D6 B5 G#5 . E5 . | A5 . E5 . C5 . | B4 . G#4 . A4 .`);
+    const bars = [['A2', 'C4', 'E4'], ['A2', 'C4', 'E4'], ['D3', 'D4', 'F4'], ['D3', 'D4', 'F4'],
+                  ['E2', 'D4', 'G#4'], ['E2', 'D4', 'G#4'], ['A2', 'C4', 'E4'], ['E2', 'D4', 'G#4']].map((b) => b.map(hz));
+    return {
+      step: 0.15,
+      play(i, t, v) {
+        const k = i % lead.length;
+        const [root, c1, c2] = bars[Math.floor(k / 6)];
+        if (lead[k]) v(lead[k], 0.16, 'square', 0.035);
+        if (k % 6 === 0) v(root, 0.22, 'triangle', 0.12);                    // 쿵
+        if (k % 6 === 2 || k % 6 === 4) { v(c1, 0.1, 'triangle', 0.05); v(c2, 0.1, 'triangle', 0.05); }   // 짝 짝
+      },
+    };
+  })(),
+  // 달리기: 빠르게 달리는 갤럽 (사장조)
+  race: (() => {
+    const lead = seq(`D5 G5 B5 G5 D5 G5 B5 G5 | A4 D5 F#5 D5 A4 D5 F#5 D5 | B4 D5 G5 D5 B5 . A5 G5 | F#5 . A5 . D5 . . .
+                      D5 G5 B5 G5 D5 G5 B5 G5 | C5 E5 G5 E5 C5 E5 A5 G5 | F#5 A5 D6 A5 F#5 . E5 F#5 | G5 . D5 . G4 . . .`);
+    const roots = ['G2', 'D3', 'G2', 'D3', 'G2', 'C3', 'D3', 'G2'].map(hz);
+    return {
+      step: 0.115,
+      play(i, t, v) {
+        const k = i % lead.length;
+        const root = roots[Math.floor(k / 8)];
+        if (lead[k]) v(lead[k], 0.09, 'square', 0.03);
+        if (k % 2 === 0) v(k % 4 === 0 ? root : root * 1.5, 0.1, 'triangle', 0.11);   // 쿵-짝
+        v(0, 0.025, 'hat', k % 2 ? 0.03 : 0.015);
+      },
+    };
+  })(),
+};
 
 /* ================= 홈 ================= */
 const homeEl = $('#home');
@@ -382,6 +505,7 @@ $('#h-back').addEventListener('click', goHome);
 // 결과 공개 — 판이 멈춘 모습을 잠깐 보여 준 뒤 당첨자 색으로 화면 전체를 덮는다
 function showResult(who) {
   const token = runToken;
+  sfx.musicStop(0.4);
   recordResult(who, currentGame);
   setTimeout(() => {
     if (token !== runToken) return;
@@ -641,6 +765,7 @@ function ladderGame(token) {
     await new Promise((res) => $('#l-go').addEventListener('click', res, { once: true }));
     if (token !== runToken) return;
     sfx.go();
+    sfx.music(SONGS.ladder, token);
     revealed.fill(true);                                                   // 출발과 동시에 아래 당첨/통과를 모두 공개
     draw(0, -1);
     let skip = false;
@@ -793,6 +918,7 @@ function rouletteGame(token) {
   btn.addEventListener('click', () => {
     btn.remove();
     sfx.go();
+    sfx.music(SONGS.roulette, token);
     msg.textContent = '두구두구…';
     const who = rand(n);                                 // 멈출 칸 = 당첨자
     const f = (8 + rand(85)) / 100;                      // 칸 안에서의 위치 (경계 바로 위는 피함)
@@ -807,6 +933,7 @@ function rouletteGame(token) {
     const t0 = performance.now();
     let lastTick = -1;
     let lastSound = 0;
+    let prevRot = 0, prevNow = t0;
     (function frame(now) {
       if (token !== runToken) return;
       let t = Math.min(1, (now - t0) / dur);
@@ -825,6 +952,11 @@ function rouletteGame(token) {
       } else {
         rot = to1 * (1 - Math.pow(1 - t, 3));
         end = !encore && t >= 1;
+      }
+      if (now - prevNow > 30) {                          // 판이 도는 빠르기에 맞춰 음악 빠르기도 바뀐다
+        const speed = (rot - prevRot) / ((now - prevNow) / 1000);
+        sfx.musicRate(0.45 + 0.75 * Math.min(1, Math.max(0, speed) / 8));
+        prevRot = rot; prevNow = now;
       }
       lit = Math.max(0, Math.floor((now - t0) / 170));   // 첫 프레임 시각이 누른 시각보다 살짝 앞설 수 있어 음수가 되지 않게
       const tick = Math.floor(mod(-rot) / a);
@@ -939,6 +1071,7 @@ function raceGame(token) {
   $('#g-go').addEventListener('click', (e) => {
     e.currentTarget.remove();
     sfx.go();
+    sfx.music(SONGS.race, token);
     const plan = buildRace(n);
     const boost = plan.boost;
     let boosting = false;
@@ -956,7 +1089,7 @@ function raceGame(token) {
       if (boost) {
         const on = t >= boost.from && t < boost.to;
         if (on && !boosting) { sfx.twist(); buzz([60, 40, 60]); }
-        if (on !== boosting) { boosting = on; runnerEls[boost.p].classList.toggle('boost', on); lastTalk = -1000; }
+        if (on !== boosting) { boosting = on; sfx.musicRate(on ? 1.3 : 1); runnerEls[boost.p].classList.toggle('boost', on); lastTalk = -1000; }
       }
       while (arrived < n - 1 && t >= plan.finish[plan.order[arrived]]) {
         const p = plan.order[arrived++];
