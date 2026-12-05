@@ -39,10 +39,12 @@ python3 -m http.server 8000
 
 - 플레이 (3D): `https://bluelevel.github.io/ai-game-studio/rpg3d/`
 - 플레이 (2D): `https://bluelevel.github.io/ai-game-studio/rpg/`
-- 조작: 왼쪽 아래를 끌어 이동, 땅을 눌러 걸어가기, 적을 눌러 자동 공격, 오른쪽 버튼으로 기술(강타·돌진·회오리·함성)과 물약
+- 조작(폰): 왼쪽 아래를 끌어 이동, 땅을 눌러 걸어가기, 적을 눌러 자동 공격, 오른쪽 버튼으로 기술(강타·돌진·회오리·함성)과 물약
 - 내용: 마을 1곳, 사냥터 3곳(숲·언덕·고블린 야영지), 동굴 보스 1마리, 퀘스트 4개, 장비 20종(등급별 색), 저장 자동
 - `rpg-src/` — Godot 4.5 프로젝트 원본 (그림은 전부 코드로 그림, 폰트는 Noto Sans KR에서 쓰는 글자만 추림)
 - `rpg/` — 웹으로 내보낸 결과물 (GitHub Pages가 그대로 제공)
+- 조작(PC·가로 화면): WASD/방향키 이동, 클릭으로 이동·공격·대화, 1 평타(제약 없음) 2 강타 3 돌진 4 회오리 5 함성 R 물약, Tab 대상 바꾸기, B 가방, L 퀘스트, 휠 확대, Esc 메뉴, F11 전체 화면
+- PC(Windows) 실행 파일: `godot --headless --path rpg3d-src --export-release "Windows" ../build/windows/Runevale3D.exe` (결과물 build/ 는 저장소에 넣지 않음)
 - `rpg3d-src/`, `rpg3d/` — 3D 버전. 게임 규칙은 2D와 같은 코드로 돌리고(`main.gd`), 화면만 `view3d.gd`가 쿼터뷰 3D로 그린다 (로우폴리 모델도 코드로 만듦)
 
 다시 빌드하기 (Godot 4.5.1 과 웹 템플릿, `pip install fonttools` 필요):

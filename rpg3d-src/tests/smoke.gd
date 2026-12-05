@@ -38,7 +38,7 @@ func fight(kind: String, count: int) -> void:
 				print("  died vs ", kind, " lv", m.level, " -> revive")
 				m.revive()
 				break
-			for s in ["charge", "strike", "whirl", "rally"]:
+			for s in ["charge", "strike", "whirl", "rally", "attack"]:
 				if m.skill_state(s) == 0:
 					m.use_skill(s)
 			if m.hp < m.max_hp() * 0.35:
@@ -128,7 +128,7 @@ func run() -> void:
 			if m.joy_vec != Vector2.ZERO:
 				m.joy_vec = Vector2.ZERO
 				m.chase = true
-			for s in ["charge", "strike", "whirl", "rally"]:
+			for s in ["charge", "strike", "whirl", "rally", "attack"]:
 				if m.skill_state(s) == 0:
 					m.use_skill(s)
 		if m.hp < m.max_hp() * 0.4:

@@ -14,8 +14,9 @@ const WORLD := Rect2(0, 0, 1600, 3000)
 const SPAWN := Vector2(800, 2650)
 const ARENA := Vector2(800, 330)
 const SAVE_PATH := "user://save.json"
-const SKILL_IDS := ["strike", "charge", "whirl", "rally", "potion"]
-const MENU_IDS := ["bag", "quest"]
+const SKILL_IDS := ["attack", "strike", "charge", "whirl", "rally", "potion"]
+const MENU_IDS := ["bag", "quest", "menu"]
+const KEY_SKILLS := {KEY_1: "attack", KEY_2: "strike", KEY_3: "charge", KEY_4: "whirl", KEY_5: "rally", KEY_6: "potion", KEY_R: "potion", KEY_SPACE: "attack"}
 const SPEED := 165.0
 
 var rng := RandomNumberGenerator.new()
@@ -76,6 +77,8 @@ var joy_index := -1
 var joy_origin := Vector2.ZERO
 var joy_vec := Vector2.ZERO
 var touches := {}
+var touch := true          # 터치 화면이면 조이스틱을 쓰고, 아니면 키보드·마우스
+var opts := {"shadows": true}
 
 
 func _ready() -> void:
@@ -136,6 +139,10 @@ func _ready() -> void:
 	ov.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	ol.add_child(ov)
 	ov.draw.connect(_draw_overlay3d)
+
+	touch = DisplayServer.is_touchscreen_available()
+	get_tree().root.size_changed.connect(_on_resize)
+	_on_resize()
 
 	hp = max_hp()
 	if load_game():
@@ -369,8 +376,8 @@ func _update_player(dt: float) -> void:
 			spd = 700.0
 		else:
 			charge_t = 0.0
-	elif joy_vec.length() > 0.18:
-		dir = joy_vec
+	elif joy_vec.length() > 0.18 or _key_vec() != Vector2.ZERO:
+		dir = _key_vec() if _key_vec() != Vector2.ZERO else joy_vec
 		move_target = null
 		talk_npc = null
 		chase = false
@@ -419,6 +426,39 @@ func _update_player(dt: float) -> void:
 
 func in_melee(e) -> bool:
 	return player.position.distance_to(e.position) <= e.radius + 38.0
+
+
+## 가로 화면(PC)은 1280x720, 세로 화면(폰)은 400x860 을 기준으로 UI 크기를 맞춘다
+func _on_resize() -> void:
+	var ws := get_tree().root.size
+	var want := Vector2i(1280, 720) if ws.x > ws.y else Vector2i(400, 860)
+	if get_tree().root.content_scale_size != want:
+		get_tree().root.content_scale_size = want
+
+
+func landscape() -> bool:
+	var s := get_viewport().get_visible_rect().size
+	return s.x > s.y
+
+
+## 키보드 안내를 보여줄지 (가로 화면이거나 터치가 없으면)
+func kb() -> bool:
+	return landscape() or not touch
+
+
+func _key_vec() -> Vector2:
+	if panels.visible or not started:
+		return Vector2.ZERO
+	var v := Vector2.ZERO
+	if Input.is_physical_key_pressed(KEY_A) or Input.is_physical_key_pressed(KEY_LEFT):
+		v.x -= 1.0
+	if Input.is_physical_key_pressed(KEY_D) or Input.is_physical_key_pressed(KEY_RIGHT):
+		v.x += 1.0
+	if Input.is_physical_key_pressed(KEY_W) or Input.is_physical_key_pressed(KEY_UP):
+		v.y -= 1.0
+	if Input.is_physical_key_pressed(KEY_S) or Input.is_physical_key_pressed(KEY_DOWN):
+		v.y += 1.0
+	return v.normalized()
 
 
 func _clear_target() -> void:
@@ -592,6 +632,8 @@ func pull_nearby(e) -> void:
 
 ## 0 사용 가능, 1 레벨 부족, 2 분노 부족, 3 사거리 밖, 4 물약 없음
 func skill_state(id: String) -> int:
+	if id == "attack":
+		return 0
 	if id == "potion":
 		return 4 if potions <= 0 else 0
 	var s: Dictionary = Data.SKILLS[id]
@@ -610,6 +652,9 @@ func skill_state(id: String) -> int:
 
 func use_skill(id: String) -> void:
 	if dead or not started:
+		return
+	if id == "attack":
+		_basic_attack()
 		return
 	if id == "potion":
 		_use_potion()
@@ -677,6 +722,25 @@ func use_skill(id: String) -> void:
 			rage = minf(100.0, rage + 10.0)
 			player.rally_t = 0.8
 			heal(max_hp() * 0.3)
+
+
+## 평타: 분노·쿨다운·대상 없이 언제든. 휘두르는 동작 동안만 다시 누를 수 없다
+func _basic_attack() -> void:
+	if player.swing_t > 0.0 or charge_t > 0.0:
+		return
+	_ensure_target(220.0)
+	player.swing()
+	if target == null:
+		return
+	auto_attack = true
+	if in_melee(target):
+		player.facing = (target.position - player.position).normalized()
+		hit_enemy(target, hit_dmg() * 0.45)
+		rage = minf(100.0, rage + 5.0)
+		swing_t = maxf(swing_t, 0.6)
+	else:
+		chase = true
+		move_target = null
 
 
 func _ensure_target(rng_max: float) -> void:
@@ -924,6 +988,14 @@ func add_burst(pos: Vector2, r: float) -> void:
 # ───────────────────────── 입력 ─────────────────────────
 
 func _input(event: InputEvent) -> void:
+	if event is InputEventKey and event.pressed and not event.echo:
+		_key(event.physical_keycode)
+		return
+	if event is InputEventMouseButton and event.pressed and not panels.visible:
+		if event.button_index == MOUSE_BUTTON_WHEEL_UP:
+			view3d.zoom = clampf(view3d.zoom - 0.08, 0.6, 1.5)
+		elif event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
+			view3d.zoom = clampf(view3d.zoom + 0.08, 0.6, 1.5)
 	if event is InputEventScreenTouch:
 		var p: Vector2 = event.position
 		if event.pressed:
@@ -954,6 +1026,8 @@ func _input(event: InputEvent) -> void:
 			if st.kind == "btn" and st.id in MENU_IDS and hud.button_at(p) == st.id:
 				if st.id == "bag":
 					panels.show_bag()
+				elif st.id == "menu":
+					panels.show_menu()
 				else:
 					panels.show_log()
 			elif st.kind == "world" and p.distance_to(st.pos) < 26.0:
@@ -961,6 +1035,73 @@ func _input(event: InputEvent) -> void:
 	elif event is InputEventScreenDrag:
 		if event.index == joy_index:
 			joy_vec = ((event.position - joy_origin) / 55.0).limit_length(1.0)
+
+
+func _key(k: int) -> void:
+	if k == KEY_F11 or (k == KEY_ENTER and Input.is_key_pressed(KEY_ALT)):
+		toggle_fullscreen()
+		return
+	if k == KEY_ESCAPE:
+		if panels.visible:
+			if panels.kind in ["intro", "death", "reset"]:
+				return
+			panels.close()
+		elif target != null:
+			_clear_target()
+		else:
+			panels.show_menu()
+		return
+	if not started or dead:
+		return
+	if k == KEY_B or k == KEY_I:
+		if panels.visible and panels.kind == "bag":
+			panels.close()
+		elif not panels.visible:
+			panels.show_bag()
+		return
+	if k == KEY_L or k == KEY_J:
+		if panels.visible and panels.kind == "log":
+			panels.close()
+		elif not panels.visible:
+			panels.show_log()
+		return
+	if panels.visible:
+		return
+	if k == KEY_TAB:
+		_tab_target()
+	elif KEY_SKILLS.has(k):
+		var id: String = KEY_SKILLS[k]
+		hud.press(id)
+		use_skill(id)
+
+
+## Tab: 가까운 적부터 차례로 대상 바꾸기
+func _tab_target() -> void:
+	var list: Array = []
+	for e in enemies:
+		if e.state != "dead" and e.state != "return" and e.position.distance_to(player.position) < 420.0:
+			list.append(e)
+	if list.is_empty():
+		error("주변에 적이 없습니다")
+		return
+	list.sort_custom(func(a, b): return a.position.distance_to(player.position) < b.position.distance_to(player.position))
+	var i := list.find(target)
+	target = list[(i + 1) % list.size()]
+	auto_attack = false
+	chase = false
+
+
+func toggle_fullscreen() -> void:
+	if DisplayServer.window_get_mode() == DisplayServer.WINDOW_MODE_FULLSCREEN:
+		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED)
+	else:
+		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN)
+
+
+func set_shadows(on: bool) -> void:
+	opts.shadows = on
+	view3d.sun.shadow_enabled = on
+	save_game()
 
 
 func _world_tap(p: Vector2) -> void:
@@ -1075,7 +1216,7 @@ func save_game() -> void:
 	if not started:
 		return
 	var d := {"v": 1, "level": level, "xp": xp, "gold": gold, "hp": hp, "potions": potions, "bag": bag,
-		"equip": equip, "quests": quests, "won": won, "pos": [player.position.x, player.position.y]}
+		"equip": equip, "quests": quests, "won": won, "opts": opts, "pos": [player.position.x, player.position.y]}
 	var f := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
 	if f:
 		f.store_string(JSON.stringify(d))
@@ -1107,6 +1248,10 @@ func load_game() -> bool:
 		if Data.QUESTS.has(id):
 			quests[id] = {"s": int(q[id].get("s", 0)), "c": int(q[id].get("c", 0))}
 	won = bool(d.get("won", false))
+	var o = d.get("opts", {})
+	if o is Dictionary:
+		opts.shadows = bool(o.get("shadows", true))
+	view3d.sun.shadow_enabled = opts.shadows
 	hp = clampf(float(d.get("hp", max_hp())), max_hp() * 0.3, max_hp())
 	var pos = d.get("pos", null)
 	if pos is Array and pos.size() == 2 and float(pos[1]) > 720.0:

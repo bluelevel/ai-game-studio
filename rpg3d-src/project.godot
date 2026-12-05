@@ -9,6 +9,8 @@ config/features=PackedStringArray("4.5", "GL Compatibility")
 boot_splash/bg_color=Color(0.07, 0.08, 0.1, 1)
 boot_splash/show_image=false
 config/icon="res://icon.svg"
+config/use_custom_user_dir=true
+config/custom_user_dir_name="Runevale3D"
 
 [display]
 
@@ -17,6 +19,8 @@ window/size/viewport_height=860
 window/stretch/mode="canvas_items"
 window/stretch/aspect="expand"
 window/handheld/orientation=1
+window/size/window_width_override=1600
+window/size/window_height_override=900
 
 [gui]
 

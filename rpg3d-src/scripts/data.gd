@@ -43,7 +43,7 @@ const MOBS := {
 		"loot": [["hide", 0.6], ["tusk", 0.35]], "gold": [2, 4]},
 	"goblin": {"name": "고블린 약탈자", "lv": [3, 4], "hp": 80, "dmg": 9, "spd": 100, "r": 16, "atk": 1.7, "aggro": 125,
 		"loot": [["ear", 0.5]], "gold": [3, 7]},
-	"boss": {"name": "무쇠턱 고르그", "lv": [5, 5], "hp": 1500, "dmg": 19, "spd": 85, "r": 32, "atk": 2.4, "aggro": 210,
+	"boss": {"name": "무쇠턱 고르그", "lv": [5, 5], "hp": 1800, "dmg": 19, "spd": 85, "r": 32, "atk": 2.4, "aggro": 210,
 		"loot": [["plate_b", 1.0], ["amulet_b", 1.0]], "gold": [30, 40], "elite": true},
 }
 

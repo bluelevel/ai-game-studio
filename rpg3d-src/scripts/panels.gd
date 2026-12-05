@@ -168,11 +168,51 @@ func show_intro() -> void:
 	_open("룬베일", "intro")
 	lbl("은빛개울 마을의 젊은 검사여,\n마을 밖에 어둠이 드리우고 있습니다.", TEXT, 19, true)
 	sep()
-	lbl("왼쪽 아래를 끌면 이동합니다.\n땅을 누르면 그곳으로 걸어갑니다.", DIM, 16, true)
-	lbl("적을 누르면 다가가서 자동으로 공격합니다.\n오른쪽 버튼으로 기술을 씁니다.", DIM, 16, true)
+	_controls()
 	lbl("머리 위에 ! 가 있는 사람에게 말을 걸어 보세요.", YELLOW, 16, true)
 	btn("모험 시작", Callable(main, "start_game"), YELLOW)
 	_fit()
+
+
+func _controls() -> void:
+	if not main.kb():
+		lbl("왼쪽 아래를 끌면 이동합니다.\n땅을 누르면 그곳으로 걸어갑니다.", DIM, 16, true)
+		lbl("적을 누르면 다가가서 자동으로 공격합니다.\n평타는 언제든, 기술은 분노를 써서 씁니다.", DIM, 16, true)
+	else:
+		lbl("WASD·방향키: 이동   ·   클릭: 이동 / 공격 / 대화", DIM, 16, true)
+		lbl("1 평타(언제든)  2 강타  3 돌진  4 회오리  5 함성  R 물약", DIM, 16, true)
+		lbl("Tab 대상 바꾸기  ·  B 가방  ·  L 퀘스트  ·  휠 확대  ·  Esc 메뉴", DIM, 16, true)
+
+
+func show_menu() -> void:
+	_open("메뉴", "menu")
+	btn("계속하기", close, YELLOW, true)
+	var full := DisplayServer.window_get_mode() == DisplayServer.WINDOW_MODE_FULLSCREEN
+	btn("전체 화면: " + ("켜짐" if full else "꺼짐"), _toggle_full, TEXT, true)
+	btn("그림자: " + ("켜짐" if main.opts.shadows else "꺼짐"), _toggle_shadows, TEXT, true)
+	sep()
+	lbl("조작", DIM, 15)
+	_controls()
+	sep()
+	btn("처음부터 다시 하기", show_reset, Color("ff8a7a"), true)
+	if not OS.has_feature("web"):
+		btn("게임 종료", _quit, TEXT, true)
+	_fit()
+
+
+func _toggle_full() -> void:
+	main.toggle_fullscreen()
+	show_menu()
+
+
+func _toggle_shadows() -> void:
+	main.set_shadows(not main.opts.shadows)
+	show_menu()
+
+
+func _quit() -> void:
+	main.save_game()
+	get_tree().quit()
 
 
 func show_npc(npc_id: String) -> void:
@@ -325,7 +365,7 @@ func show_reset() -> void:
 	_open("처음부터 다시", "reset")
 	lbl("레벨, 장비, 퀘스트 기록이 모두 지워집니다. 정말 처음부터 할까요?", TEXT, 18)
 	btn("네, 처음부터", Callable(main, "reset_game"), Color("ff8a7a"))
-	btn("아니요", show_log)
+	btn("아니요", show_menu)
 	_fit()
 
 

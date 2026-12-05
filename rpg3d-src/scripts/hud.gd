@@ -30,17 +30,30 @@ func vs() -> Vector2:
 	return get_viewport_rect().size
 
 
+const ORDER := ["attack", "strike", "charge", "whirl", "rally", "potion"]
+const KEYS := {"attack": "1", "strike": "2", "charge": "3", "whirl": "4", "rally": "5", "potion": "R"}
+
+
 func layout() -> void:
 	var s := vs()
-	var c := Vector2(s.x - 66, s.y - 112)
-	buttons = {
-		"strike": {"c": c, "r": 42.0},
-		"charge": {"c": c + Vector2(-98, 28), "r": 31.0},
-		"whirl": {"c": c + Vector2(-86, -62), "r": 31.0},
-		"rally": {"c": c + Vector2(-12, -104), "r": 31.0},
-		"potion": {"c": c + Vector2(-172, -14), "r": 25.0},
-	}
-	menu = {"bag": Rect2(10, 82, 70, 42), "quest": Rect2(86, 82, 70, 42)}
+	if s.x > s.y:
+		# PC: 아래 가운데 기술 막대
+		buttons = {}
+		var y := s.y - 84.0
+		for i in ORDER.size():
+			var id: String = ORDER[i]
+			buttons[id] = {"c": Vector2(s.x / 2.0 + (i - 2.5) * 84.0, y), "r": 34.0}
+	else:
+		var c := Vector2(s.x - 66, s.y - 112)
+		buttons = {
+			"attack": {"c": c, "r": 42.0},
+			"strike": {"c": c + Vector2(-100, 24), "r": 30.0},
+			"charge": {"c": c + Vector2(-90, -66), "r": 30.0},
+			"whirl": {"c": c + Vector2(-16, -108), "r": 30.0},
+			"rally": {"c": c + Vector2(-178, -16), "r": 28.0},
+			"potion": {"c": c + Vector2(-106, -152), "r": 24.0},
+		}
+	menu = {"bag": Rect2(10, 82, 64, 42), "quest": Rect2(80, 82, 70, 42), "menu": Rect2(156, 82, 56, 42)}
 
 
 func button_at(p: Vector2) -> String:
@@ -55,6 +68,8 @@ func button_at(p: Vector2) -> String:
 
 
 func in_joy_zone(p: Vector2) -> bool:
+	if not main.touch:
+		return false
 	var s := vs()
 	return p.x < s.x * 0.55 and p.y > s.y * 0.45
 
@@ -162,7 +177,9 @@ func _menu() -> void:
 	for id in menu:
 		var r: Rect2 = menu[id]
 		U.rounded(self, r, PANEL, 8, GOLD, 2)
-		var label := "가방" if id == "bag" else "퀘스트"
+		var label: String = {"bag": "가방", "quest": "퀘스트", "menu": "메뉴"}[id]
+		if main.kb():
+			label += {"bag": " B", "quest": " L", "menu": ""}[id]
 		U.text(self, Vector2(r.get_center().x, r.position.y + 28), label, 15, Color("f0e6d2"), 3, 1)
 	if main.bag.size() >= Data.BAG_SIZE:
 		draw_circle(menu.bag.position + Vector2(menu.bag.size.x - 4, 4), 6, Color("ff4a3a"))
@@ -175,7 +192,7 @@ func _joystick() -> void:
 		draw_circle(o, 55, Color(1, 1, 1, 0.08))
 		draw_arc(o, 55, 0, TAU, 40, Color(1, 1, 1, 0.35), 2.5, true)
 		draw_circle(o + main.joy_vec * 55.0, 24, Color(1, 1, 1, 0.35))
-	else:
+	elif main.touch and not main.landscape():
 		var c := Vector2(86, s.y - 118)
 		draw_arc(c, 50, 0, TAU, 40, Color(1, 1, 1, 0.14), 2.0, true)
 		draw_circle(c, 20, Color(1, 1, 1, 0.08))
@@ -183,7 +200,7 @@ func _joystick() -> void:
 
 
 func _skills() -> void:
-	for id in ["strike", "charge", "whirl", "rally", "potion"]:
+	for id in ORDER:
 		var b: Dictionary = buttons[id]
 		var c: Vector2 = b.c
 		var r: float = b.r
@@ -204,6 +221,9 @@ func _skills() -> void:
 		if id == "potion":
 			cdv = main.cds.potion
 			cdmax = 20.0
+		elif id == "attack":
+			cdv = main.player.swing_t
+			cdmax = 0.28
 		elif Data.SKILLS[id].cd > 0.0 and main.cds[id] > 0.0:
 			cdv = main.cds[id]
 			cdmax = Data.SKILLS[id].cd
@@ -214,12 +234,16 @@ func _skills() -> void:
 			U.pie(self, c, r, cdv / cdmax, Color(0, 0, 0, 0.6))
 			if cdmax > 1.5:
 				U.text(self, c + Vector2(0, 8), str(int(ceil(cdv))), 22, Color.WHITE, 4, 1)
-		if st == 1:
+		if st == 1 and id != "attack":
 			draw_circle(c, r, Color(0, 0, 0, 0.45))
 			U.text(self, c + Vector2(0, 6), "Lv%d" % Data.SKILLS[id].lv, 16, Color("ffd34d"), 3, 1)
 		var ring := GOLD if st == 0 else Color("6a5a40")
 		draw_arc(c, r, 0, TAU, 40, ring, 2.5, true)
-		var name: String = "물약" if id == "potion" else Data.SKILLS[id].name
+		var name: String = {"potion": "물약", "attack": "평타"}.get(id, "")
+		if name == "":
+			name = Data.SKILLS[id].name
+		if main.kb():
+			U.text(self, c + Vector2(r - 2, -r + 14), KEYS[id], 13, Color("ffffff"), 3, 2)
 		U.text(self, c + Vector2(0, r + 15), name, 12, Color("f0e6d2"), 3, 1)
 		if id == "potion":
 			U.text(self, c + Vector2(r - 2, r - 2), str(main.potions), 15, Color.WHITE, 4, 2)
@@ -230,12 +254,19 @@ func _skills() -> void:
 func _icon(id: String, c: Vector2, r: float, col: Color) -> void:
 	var k := r / 31.0
 	match id:
+		"attack":
+			var d0 := Vector2(1, -1).normalized()
+			draw_line(c - d0 * 20 * k, c + d0 * 18 * k, col, 6 * k)
+			draw_line(c - d0 * 10 * k + d0.orthogonal() * 9 * k, c - d0 * 10 * k - d0.orthogonal() * 9 * k, col, 4 * k)
+			draw_line(c - d0 * 20 * k, c - d0 * 26 * k, col.darkened(0.3), 5 * k)
 		"strike":
 			var d := Vector2(1, -1).normalized()
 			draw_line(c - d * 20 * k, c + d * 18 * k, col, 6 * k)
 			draw_line(c - d * 10 * k + d.orthogonal() * 9 * k, c - d * 10 * k - d.orthogonal() * 9 * k, col, 4 * k)
 			draw_line(c - d * 20 * k, c - d * 26 * k, col.darkened(0.3), 5 * k)
-			draw_line(c + Vector2(6, 12) * k, c + Vector2(14, 4) * k, Color(1, 0.8, 0.3, col.a), 2.5 * k)
+			for a in [0.2, 0.9, 1.6]:
+				var o := c + Vector2(8, -8) * k
+				draw_line(o + Vector2(cos(a), sin(a)) * 8 * k, o + Vector2(cos(a), sin(a)) * 16 * k, Color(1, 0.75, 0.2), 3 * k)
 		"charge":
 			for i in 2:
 				var x := (i * 10 - 8) * k

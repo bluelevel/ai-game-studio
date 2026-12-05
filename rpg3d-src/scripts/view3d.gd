@@ -21,6 +21,7 @@ var mats := {}
 var meshes := {}
 var fires: Array = []
 var cam_focus := Vector3.ZERO
+var zoom := 1.0
 var time := 0.0
 var fx_v := PackedVector3Array()
 var fx_c := PackedColorArray()
@@ -55,9 +56,10 @@ func _ready() -> void:
 	cam_focus = W(main.player.position)
 	_update_camera(1.0)
 	# 휴대폰 고해상도 화면에서는 3D만 조금 낮은 해상도로 그린다 (글자는 그대로 선명)
-	var ws := get_window().size
-	if ws.x > 0:
-		get_viewport().scaling_3d_scale = clampf(900.0 / ws.x, 0.5, 1.0)
+	if OS.has_feature("web") and DisplayServer.is_touchscreen_available():
+		var ws := get_window().size
+		if ws.x > 0:
+			get_viewport().scaling_3d_scale = clampf(900.0 / ws.x, 0.5, 1.0)
 
 
 func snap_camera() -> void:
@@ -610,7 +612,10 @@ func _process(dt: float) -> void:
 func _update_camera(dt: float) -> void:
 	var target := W(main.player.position)
 	cam_focus = cam_focus.lerp(target, 1.0 - exp(-dt * 7.0))
-	cam.position = cam_focus + CAM_OFFSET
+	var land: bool = main.landscape()
+	cam.keep_aspect = Camera3D.KEEP_HEIGHT if land else Camera3D.KEEP_WIDTH
+	cam.fov = 40.0 if land else 44.0
+	cam.position = cam_focus + CAM_OFFSET * zoom * (1.45 if land else 1.0)
 	cam.look_at(cam_focus + Vector3(0, 0.9, 0), Vector3.UP)
 	sun.position = cam_focus
 
