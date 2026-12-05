@@ -1,6 +1,6 @@
 // 온라인이면 서버의 최신 파일을 쓰고(받은 것은 캐시에 저장), 오프라인이거나 서버가 2초 안에
 // 답하지 않으면 캐시로 연다. 늦게 온 서버 응답도 캐시에 저장되어 다음에 열 때 반영된다.
-const CACHE = 'bokbulbok-v21';
+const CACHE = 'bokbulbok-v22';
 const FILES = ['./', 'index.html', 'style.css', 'app.js', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-maskable-512.png'];
 const WAIT = 2000;
 let slowUntil = 0;   // 서버가 한 번 늦으면 잠시 동안은 캐시로 바로 연다 (파일마다 2초씩 기다리지 않게)
@@ -23,7 +23,9 @@ self.addEventListener('activate', (e) => {
 });
 
 self.addEventListener('fetch', (e) => {
-  if (e.request.method !== 'GET' || new URL(e.request.url).origin !== location.origin) return;
+  const url = new URL(e.request.url);
+  // rpg/ 는 따로 만든 Godot 게임이라 이 앱의 캐시에 넣지 않는다
+  if (e.request.method !== 'GET' || url.origin !== location.origin || url.pathname.includes('/rpg/')) return;
   const fromCache = () => caches.match(e.request, { ignoreSearch: true })
     .then((hit) => hit || (e.request.mode === 'navigate' ? caches.match('./') : undefined));
   const net = fetch(e.request, { cache: 'no-cache' }).then((res) => {
