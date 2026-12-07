@@ -230,13 +230,6 @@ canvas { display: block; width: 100%; }
 .reveal .btn.primary { background: var(--accent); border-color: var(--accent); color: #1b1500; }
 
 /* ---------- 사다리 ---------- */
-.slots { display: grid; grid-template-columns: repeat(auto-fill, minmax(64px, 1fr)); gap: 10px; }
-.slot {
-  height: 68px; border-radius: 14px; border: 2px solid var(--line); display: grid; place-items: center;
-  background: var(--panel-2); font-size: 26px; font-weight: 900; --s: 48px;
-}
-.slot:active:not(:disabled) { transform: scale(.95); }
-.slot.taken { opacity: 1; border-color: transparent; background: var(--panel); }
 .board { background: linear-gradient(#241f4d, #1a1738); border: 1px solid var(--line); border-radius: 20px; padding: 6px 0; }
 
 /* ---------- 룰렛 ---------- */

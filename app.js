@@ -569,13 +569,14 @@ function drawAvatar(ctx, x, y, r, p, alpha = 1) {
 }
 
 /* ================= 1. 사다리 타기 ================= */
+const LADDER = { BASE: 18, EXTRA: 4, P: 60 };   // 기본 단 수, 깜짝 연장 단 수, 단마다 가로줄이 놓일 확률(%)
 // 사다리 생성 — 테스트할 수 있도록 순수 함수로 분리
 function buildLadder(n, levels) {
   const rungs = [];
   for (let l = 0; l < levels; l++) {
     const row = new Array(n - 1).fill(false);
     for (let c = 0; c < n - 1; c++) {
-      if (!(c > 0 && row[c - 1]) && rand(100) < 45) row[c] = true;
+      if (!(c > 0 && row[c - 1]) && rand(100) < LADDER.P) row[c] = true;
     }
     rungs.push(row);
   }
@@ -608,231 +609,223 @@ function extraRungs(n, levels) {
 }
 function traceLadder(rungs, start) {
   let c = start;
-  const pts = [[c, -1]];
   for (let l = 0; l < rungs.length; l++) {
-    if (rungs[l][c]) { pts.push([c, l]); c++; pts.push([c, l]); }
-    else if (c > 0 && rungs[l][c - 1]) { pts.push([c, l]); c--; pts.push([c, l]); }
+    if (rungs[l][c]) c++;
+    else if (c > 0 && rungs[l][c - 1]) c--;
   }
-  pts.push([c, rungs.length]);
-  return { pts, end: c };
+  return c;
+}
+// 한 판의 계획 — 출발 자리, 사다리, 당첨 칸을 서로 따로 균등하게 뽑는다.
+// 당첨 칸은 사다리·자리와 상관없이 섞으므로 누가 어디서 출발하든 당첨 확률은 모두 1/n 이다.
+function planLadder(n) {
+  const slotOf = shuffle(Array.from({ length: n }, (_, i) => i));          // 참가자 p 의 출발 자리 (무작위)
+  const hasExt = rand(100) < SURPRISE.ladder;
+  const rungs = buildLadder(n, LADDER.BASE);
+  if (hasExt) rungs.push(...extraRungs(n, LADDER.EXTRA));
+  const outcome = shuffle(Array.from({ length: n }, (_, i) => i === 0));   // 도착 칸별 당첨 여부 (당첨은 한 칸)
+  const loser = slotOf.findIndex((c) => outcome[traceLadder(rungs, c)]);
+  return { slotOf, hasExt, rungs, outcome, loser };
 }
 
 function ladderGame(token) {
   const n = state.players.length;
-  const taken = new Array(n).fill(-1);   // 자리 -> 참가자
-  let turn = 0;
+  const { BASE, EXTRA } = LADDER;
+  const { slotOf, hasExt, rungs, outcome, loser } = planLadder(n);
+  const L = rungs.length;
+  const taken = new Array(n);                                              // 자리 -> 참가자
+  slotOf.forEach((c, p) => { taken[c] = p; });
 
-  function renderPick() {
-    stage.innerHTML = `
-      <p class="turn">${named(turn)} 차례 · 출발 자리를 고르세요</p>
-      <div class="slots">${taken.map((p, c) => (p < 0
-        ? `<button class="slot" data-c="${c}">${c + 1}</button>`
-        : `<button class="slot taken" disabled>${avatar(p)}</button>`)).join('')}</div>
-      <p class="hint">사다리와 결과는 모두 고른 뒤에 만들어집니다</p>`;
-    $('.slots', stage).addEventListener('click', (e) => {
-      const b = e.target.closest('[data-c]');
-      if (!b) return;
-      taken[+b.dataset.c] = turn++;
-      buzz(15);
-      sfx.step();
-      if (turn === n - 1) { taken[taken.indexOf(-1)] = turn++; }   // 마지막 사람은 남은 자리
-      if (turn >= n) run(); else renderPick();
-    });
-  }
-
-  async function run() {
-    const BASE = 10, EXTRA = 3;
-    // 어쩌다 한 번: 첫 사람이 바닥에 닿는 순간 사다리가 더 길어진다. 늘어난 사다리 전체로
-    // 결과가 정해지고 당첨 자리는 따로 고르게 섞으므로, 길어지든 아니든 확률은 모두 같다.
-    const hasExt = rand(100) < SURPRISE.ladder;
-    const rungs = buildLadder(n, BASE);
-    if (hasExt) rungs.push(...extraRungs(n, EXTRA));
-    const outcome = shuffle(Array.from({ length: n }, (_, i) => i === 0));   // 도착 자리별 당첨 여부 (당첨은 한 자리)
-    const slotOf = new Array(n);
-    taken.forEach((p, c) => { slotOf[p] = c; });
-    const paths = [];                                                        // 참가자 순서대로, 사다리 끝까지
-    const firstLeg = [];                                                     // 늘어나기 전 길이까지만
-    for (let p = 0; p < n; p++) {
-      paths.push(traceLadder(rungs, slotOf[p]));
-      firstLeg.push(traceLadder(rungs.slice(0, BASE), slotOf[p]).pts);
-    }
-    const loser = paths.findIndex((path) => outcome[path.end]);
-    let ext = 0;                                                             // 0: 원래 길이 → 1: 늘어난 길이
-
-    stage.innerHTML = `
-      <p class="turn" id="l-msg">사다리가 만들어졌습니다</p>
-      <div class="board"><canvas id="ladder"></canvas></div>
-      <button class="btn primary big" id="l-go">출발!</button>`;
-    const msg = $('#l-msg');
-    const W = $('.board', stage).clientWidth;                // 테두리 안쪽 폭 — 화면에 보이는 폭과 같아야 찌그러지지 않는다
-    const H = Math.max(400, Math.min(540, Math.round(window.innerHeight * 0.58)));
-    const ctx = setupCanvas($('#ladder'), W, H);
-    const ar = n <= 5 ? 22 : n <= 7 ? 18 : 14;              // 캐릭터 반지름 — 인원이 적을수록 크게
-    const padX = ar + 12;
-    const top = ar * 2 + 22, bot = H - (ar * 2 + 26);
-    const labelPx = n <= 5 ? 16 : n <= 7 ? 14 : 12;
-    const X = (c) => padX + (c * (W - 2 * padX)) / (n - 1);
-    // 늘어날 때는 위쪽 사다리가 줄어들며 아래에 새 칸이 생긴다
-    const Y = (l) => (l < 0 ? top : Math.min(bot, top + ((l + 1) * (bot - top)) / (BASE + EXTRA * ext + 1)));
-    const revealed = new Array(n).fill(false);
-
-    function pathLen(pts) {
-      let d = 0;
-      for (let i = 1; i < pts.length; i++) d += Math.abs(X(pts[i][0]) - X(pts[i - 1][0])) + Math.abs(Y(pts[i][1]) - Y(pts[i - 1][1]));
-      return d;
-    }
-    // 길을 len 만큼 그리고, 그 끝 지점과 몇 번째 구간인지 돌려준다
-    function strokePath(pts, len, col, width, alpha) {
-      ctx.save();
-      ctx.globalAlpha = alpha;
-      ctx.strokeStyle = col; ctx.lineWidth = width;
-      ctx.beginPath();
-      let x = X(pts[0][0]), y = Y(pts[0][1]), seg = 0;
-      ctx.moveTo(x, y);
-      let left = len;
-      for (let i = 1; i < pts.length && left > 0; i++) {
-        const x0 = X(pts[i - 1][0]), y0 = Y(pts[i - 1][1]), x1 = X(pts[i][0]), y1 = Y(pts[i][1]);
-        const d = Math.abs(x1 - x0) + Math.abs(y1 - y0);
-        const t = d === 0 ? 1 : Math.min(1, left / d);
-        x = x0 + (x1 - x0) * t; y = y0 + (y1 - y0) * t; seg = i;
-        ctx.lineTo(x, y);
-        left -= d;
+  // 참가자마다 한 단씩 움직일 길. 모두 같은 박자로 한 단씩 내려가고, 가로줄도 같은 순간에 건넌다.
+  // 한 단 = [윗단 높이 → 이 단 높이로 내려가기, (가로줄이 있으면) 옆 줄로 건너기]. l === to 는 바닥까지 내려가는 칸.
+  function legs(start, from, to, flatFirst) {
+    const out = [];
+    let c = start;
+    for (let l = from; l <= to; l++) {
+      const pts = [[c, flatFirst && l === from ? l : l - 1], [c, l]];
+      if (l < to) {
+        if (rungs[l][c]) { c++; pts.push([c, l]); }
+        else if (c > 0 && rungs[l][c - 1]) { c--; pts.push([c, l]); }
       }
-      ctx.stroke();
+      out.push(pts);
+    }
+    return { out, end: c };
+  }
+  const FIRST = hasExt ? BASE : L;                                         // 연장 전 바닥까지의 단 수
+  const units = [];
+  for (let p = 0; p < n; p++) {
+    const a = legs(slotOf[p], 0, FIRST, false);
+    units.push(hasExt ? a.out.concat(legs(a.end, BASE, L, true).out) : a.out);
+  }
+  const STEPS1 = FIRST + 1, STEPS = units[0].length;
+  let ext = 0;                                                             // 0: 원래 길이 → 1: 늘어난 길이
+  let s = 0;                                                               // 지금까지 내려간 단 수 (소수 포함)
+  let started = false, finished = false;
+
+  stage.innerHTML = `
+    <p class="turn" id="l-msg">자리는 무작위로 정했어요 · 다 같이 출발!</p>
+    <div class="board"><canvas id="ladder"></canvas></div>
+    <button class="btn primary big" id="l-go">출발!</button>`;
+  const msg = $('#l-msg');
+  const W = $('.board', stage).clientWidth;                // 테두리 안쪽 폭 — 화면에 보이는 폭과 같아야 찌그러지지 않는다
+  const H = Math.max(420, Math.min(600, Math.round(window.innerHeight * 0.62)));
+  const ctx = setupCanvas($('#ladder'), W, H);
+  const ar = n <= 5 ? 20 : n <= 7 ? 17 : 14;              // 캐릭터 반지름 — 인원이 적을수록 크게
+  const padX = ar + 12;
+  const top = ar * 2 + 22, bot = H - (ar * 2 + 26);
+  const labelPx = n <= 5 ? 16 : n <= 7 ? 14 : 12;
+  const X = (c) => padX + (c * (W - 2 * padX)) / (n - 1);
+  // 늘어날 때는 위쪽 사다리가 줄어들며 아래에 새 칸이 생긴다
+  const Y = (l) => (l < 0 ? top : Math.min(bot, top + ((l + 1) * (bot - top)) / (BASE + EXTRA * ext + 1)));
+
+  // s 단만큼 내려간 길을 화면 좌표로 — 각 단 안에서는 길이에 비례해 고르게 움직인다
+  function trailOf(us, upto) {
+    const pts = [[X(us[0][0][0]), Y(us[0][0][1])]];
+    const k = Math.min(us.length, Math.floor(upto));
+    for (let i = 0; i < k; i++) for (const q of us[i].slice(1)) pts.push([X(q[0]), Y(q[1])]);
+    if (k < us.length) {
+      const u = us[k].map(([c, l]) => [X(c), Y(l)]);
+      const seg = [];
+      let total = 0;
+      for (let i = 1; i < u.length; i++) { const d = Math.abs(u[i][0] - u[i - 1][0]) + Math.abs(u[i][1] - u[i - 1][1]); seg.push(d); total += d; }
+      let left = (upto - k) * total;
+      for (let i = 1; i < u.length && left > 0; i++) {
+        const t = seg[i - 1] === 0 ? 1 : Math.min(1, left / seg[i - 1]);
+        pts.push([u[i - 1][0] + (u[i][0] - u[i - 1][0]) * t, u[i - 1][1] + (u[i][1] - u[i - 1][1]) * t]);
+        left -= seg[i - 1];
+      }
+    }
+    return pts;
+  }
+  function pill(x, y, text, bg, fg) {
+    const w = labelPx * 2 + 14, h = labelPx + 12, r = 9;
+    ctx.beginPath();
+    ctx.moveTo(x - w / 2 + r, y - h / 2);
+    ctx.arcTo(x + w / 2, y - h / 2, x + w / 2, y + h / 2, r);
+    ctx.arcTo(x + w / 2, y + h / 2, x - w / 2, y + h / 2, r);
+    ctx.arcTo(x - w / 2, y + h / 2, x - w / 2, y - h / 2, r);
+    ctx.arcTo(x - w / 2, y - h / 2, x + w / 2, y - h / 2, r);
+    ctx.fillStyle = bg; ctx.fill();
+    ctx.fillStyle = fg;
+    ctx.font = `900 ${labelPx}px system-ui, sans-serif`;
+    ctx.fillText(text, x, y + 1);
+  }
+  function strokeRungs(from, to) {
+    ctx.beginPath();
+    for (let l = from; l < to; l++) rungs[l].forEach((on, c) => { if (on) { ctx.moveTo(X(c), Y(l)); ctx.lineTo(X(c + 1), Y(l)); } });
+    ctx.stroke();
+  }
+  function draw() {
+    ctx.clearRect(0, 0, W, H);
+    ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+    ctx.strokeStyle = '#5a5596'; ctx.lineWidth = 4;
+    ctx.beginPath();
+    for (let c = 0; c < n; c++) { ctx.moveTo(X(c), top); ctx.lineTo(X(c), bot); }
+    ctx.stroke();
+    strokeRungs(0, Math.min(L, BASE));
+    if (ext > 0) {                                                       // 새로 생긴 칸은 노랗게 나타난다
+      ctx.save();
+      ctx.globalAlpha = ext; ctx.strokeStyle = '#ffd23f';
+      strokeRungs(BASE, L);
       ctx.restore();
-      return { x, y, seg };
     }
-    function pill(x, y, text, bg, fg) {
-      const w = labelPx * 2 + 14, h = labelPx + 12, r = 9;
-      ctx.beginPath();
-      ctx.moveTo(x - w / 2 + r, y - h / 2);
-      ctx.arcTo(x + w / 2, y - h / 2, x + w / 2, y + h / 2, r);
-      ctx.arcTo(x + w / 2, y + h / 2, x - w / 2, y + h / 2, r);
-      ctx.arcTo(x - w / 2, y + h / 2, x - w / 2, y - h / 2, r);
-      ctx.arcTo(x - w / 2, y - h / 2, x + w / 2, y - h / 2, r);
-      ctx.fillStyle = bg; ctx.fill();
-      ctx.fillStyle = fg;
-      ctx.font = `900 ${labelPx}px system-ui, sans-serif`;
-      ctx.fillText(text, x, y + 1);
-    }
-    function strokeRungs(from, to) {
-      ctx.beginPath();
-      for (let l = from; l < to; l++) rungs[l].forEach((on, c) => { if (on) { ctx.moveTo(X(c), Y(l)); ctx.lineTo(X(c + 1), Y(l)); } });
-      ctx.stroke();
-    }
-    // done: 도착한 사람 수, cur: 지금 내려가는 사람(-1 이면 없음), pts/len: 그 사람의 길과 내려간 거리
-    function draw(done, cur, pts, len) {
-      ctx.clearRect(0, 0, W, H);
-      ctx.lineCap = 'round'; ctx.lineJoin = 'round';
-      ctx.strokeStyle = '#5a5596'; ctx.lineWidth = 5;
-      ctx.beginPath();
-      for (let c = 0; c < n; c++) { ctx.moveTo(X(c), top); ctx.lineTo(X(c), bot); }
-      ctx.stroke();
-      strokeRungs(0, BASE);
-      if (ext > 0) {                                                       // 새로 생긴 칸은 노랗게 나타난다
+    const heads = [];
+    for (let p = 0; p < n; p++) {                                        // 지나온 길
+      const pts = trailOf(units[p], s);
+      heads.push(pts[pts.length - 1]);
+      if (!started) continue;
+      for (const [w, al] of [[13, 0.2], [5, 0.95]]) {
         ctx.save();
-        ctx.globalAlpha = ext; ctx.strokeStyle = '#ffd23f';
-        strokeRungs(BASE, rungs.length);
+        ctx.globalAlpha = al; ctx.strokeStyle = color(p); ctx.lineWidth = w;
+        ctx.beginPath();
+        pts.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
+        ctx.stroke();
         ctx.restore();
       }
-      for (let p = 0; p < done; p++) strokePath(paths[p].pts, Infinity, color(p), 5, 0.85);
-      let head = null;
-      if (cur >= 0) {
-        strokePath(pts, len, color(cur), 16, 0.25);                        // 빛나는 자국
-        head = strokePath(pts, len, color(cur), 7, 1);
-      }
-      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-      for (let c = 0; c < n; c++) {
-        const p = taken[c];
-        drawAvatar(ctx, X(c), ar + 8, ar, p, p < done || p === cur ? 0.3 : 1);   // 출발한 캐릭터는 흐리게
-        const by = H - (ar + 12);
-        if (!revealed[c]) {                                                // 아직 안 열린 상자
-          ctx.font = `${Math.round(ar * 1.5)}px system-ui, sans-serif`;
-          ctx.fillText('🎁', X(c), by);
-        } else if (outcome[c]) pill(X(c), by, '당첨', '#ff4d4d', '#ffffff');
-        else pill(X(c), by, '통과', '#3fd6a1', '#0b3527');
-      }
-      if (head) {
-        ctx.beginPath(); ctx.arc(head.x, head.y, ar + 6, 0, TAU);
-        ctx.fillStyle = `${color(cur)}66`; ctx.fill();
-        drawAvatar(ctx, head.x, head.y, ar, cur);
-      }
-      for (let p = 0; p < done; p++) drawAvatar(ctx, X(paths[p].end), bot - ar * 0.4, ar * 0.8, p);   // 도착한 캐릭터
-      return head;
     }
-    draw(0, -1);
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    for (let c = 0; c < n; c++) {
+      drawAvatar(ctx, X(c), ar + 8, ar, taken[c], started ? 0.3 : 1);   // 출발한 캐릭터는 흐리게
+      const by = H - (ar + 12);
+      if (!started) {                                                    // 출발 전에는 상자
+        ctx.font = `${Math.round(ar * 1.5)}px system-ui, sans-serif`;
+        ctx.fillText('🎁', X(c), by);
+      } else if (outcome[c]) pill(X(c), by, '당첨', '#ff4d4d', '#ffffff');
+      else pill(X(c), by, '통과', '#3fd6a1', '#0b3527');
+    }
+    if (!started) return;
+    for (let p = 0; p < n; p++) {                                        // 내려가는 캐릭터
+      const [x, y] = heads[p];
+      ctx.beginPath(); ctx.arc(x, y, ar + 5, 0, TAU);
+      ctx.fillStyle = finished && p === loser ? '#ff4d4dcc' : `${color(p)}55`;
+      ctx.fill();
+      drawAvatar(ctx, x, y, ar, p, finished && p !== loser ? 0.55 : 1);
+    }
+  }
+  draw();
 
-    await new Promise((res) => $('#l-go').addEventListener('click', res, { once: true }));
+  $('#l-go').addEventListener('click', async () => {
     if (token !== runToken) return;
+    started = true;                                                      // 출발과 동시에 아래 당첨/통과를 모두 공개
     sfx.go();
     sfx.music(SONGS.ladder, token);
-    revealed.fill(true);                                                   // 출발과 동시에 아래 당첨/통과를 모두 공개
-    draw(0, -1);
     let skip = false;
     const go = $('#l-go');
     go.textContent = '결과 바로 보기';
     go.classList.remove('primary');
     go.addEventListener('click', () => { skip = true; }, { once: true });
     const stopped = () => skip || token !== runToken;
+    const UNIT = 300;                                                    // 한 단 내려가는 시간 (ms)
 
-    // dur 동안 매 프레임 step(0..1)을 부른다. 건너뛰거나 화면을 떠나면 바로 끝난다
     const tween = (dur, step) => new Promise((res) => {
       const t0 = performance.now();
       (function frame(now) {
         if (stopped()) return res();
-        const t = Math.min(1, (now - t0) / dur);
+        const t = Math.max(0, Math.min(1, (now - t0) / dur));
         step(t);
         if (t < 1) requestAnimationFrame(frame); else res();
       })(t0);
     });
-    // p 가 pts 를 따라 from → to 거리만큼 내려간다. 꺾일 때마다 소리
-    function descend(p, pts, from, to, dur) {
-      let lastSeg = -1;
-      return tween(dur, (t) => {
-        const head = draw(p, p, pts, from + (to - from) * t);
-        if (lastSeg >= 0 && head.seg !== lastSeg) sfx.step();
-        lastSeg = head.seg;
+    // from 단 → to 단까지 다 같이 내려간다. 가로줄을 건너는 단마다 '톡'
+    function descend(from, to) {
+      let lastK = -1;
+      return tween((to - from) * UNIT, (t) => {
+        s = from + (to - from) * t;
+        const k = Math.floor(s);
+        if (k !== lastK && k < STEPS) {
+          lastK = k;
+          if (units.some((u) => u[k].length > 2)) sfx.step();
+        }
+        draw();
       });
     }
 
-    let done = 0;
-    for (let p = 0; p < n && !stopped(); p++) {
-      msg.innerHTML = `${named(p)} 내려가는 중…`;
-      const full = paths[p].pts;
-      if (hasExt && ext === 0) {                                           // 첫 사람: 바닥에 닿는 순간 사다리가 늘어난다
-        const leg = firstLeg[p];
-        await descend(p, leg, 0, pathLen(leg), 2400);
-        if (stopped()) break;
-        msg.innerHTML = '앗! 사다리가 <b style="color:#ffd23f">더 길어집니다</b>';
-        sfx.twist();
-        buzz([60, 40, 60]);
-        await tween(900, (t) => { ext = t * t * (3 - 2 * t); draw(p, p, leg, Infinity); });
-        if (stopped()) break;
+    msg.textContent = '다 같이 내려가는 중…';
+    draw();
+    await descend(0, STEPS1);
+    if (hasExt && !stopped()) {                                          // 모두 바닥에 닿는 순간 사다리가 늘어난다
+      msg.innerHTML = '앗! 사다리가 <b style="color:#ffd23f">더 길어집니다</b>';
+      sfx.twist();
+      buzz([60, 40, 60]);
+      await tween(900, (t) => { ext = t * t * (3 - 2 * t); draw(); });
+      if (!stopped()) {
         ext = 1;
         await sleep(350);
-        if (stopped()) break;
-        msg.innerHTML = `${named(p)} 더 내려가는 중…`;
-        await descend(p, full, pathLen(leg), pathLen(full), 1100);
-      } else {
-        await descend(p, full, 0, pathLen(full), hasExt ? 3000 : 2400);
+        if (!stopped()) {
+          msg.textContent = '더 내려가는 중…';
+          await descend(STEPS1, STEPS);
+        }
       }
-      if (stopped()) break;
-      done = p + 1;
-      draw(done, -1);
-      if (p === loser) break;                                             // 당첨 자리에 도착하면 더 볼 것이 없다
-      sfx.pass();
-      buzz(15);
-      await sleep(550);
     }
     if (token !== runToken) return;
     if (hasExt) ext = 1;
-    draw(done > loser ? done : n, -1);
+    s = STEPS;
+    finished = true;
+    sfx.pass();
+    draw();
     go.remove();
     msg.innerHTML = `${named(loser)} 당첨!`;
     showResult(loser);
-  }
-
-  renderPick();
+  }, { once: true });
 }
 
 /* ================= 2. 룰렛 ================= */
