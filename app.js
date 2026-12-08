@@ -1290,35 +1290,27 @@ function rpsThrows(ties) {
 }
 
 /* ================= 5. 가위바위보 토너먼트 ================= */
-// 진 사람이 올라가는 토너먼트. 최종 당첨자(loser)를 먼저 균등하게 뽑고, 대진·부전승은 라운드마다
-// 무작위로 짠다. loser 가 낀 대결은 loser 가 지고, 나머지 대결은 반반으로 정한다.
-// 그래서 부전승을 받든 몇 판을 하든 누구나 당첨 확률은 1/n 이다.
+// 진 사람이 올라가는 토너먼트. ※ 공정성 원칙의 유일한 예외 (사용자 결정):
+// 당첨자를 먼저 정하지 않고, 대결마다 crypto 난수로 반반 승부를 낸다. 대진과 부전패는 라운드마다
+// 완전히 새로 섞는다. 대진을 뽑기 전에는 누구나 1/n 이지만, 부전패를 받은 사람은 첫 판 없이 바로
+// 올라가 한 판에 다 걸리므로 그 순간부터는 더 불리해진다 (예: 3명이면 부전패 50%, 나머지 25%).
 function planCup(n) {
-  const loser = rand(n);
-  const drama = rand(100) < SURPRISE.cup;                // 깜짝: 결승에서 비김이 세 번 연속
-  const hadBye = new Set();
+  const drama = rand(100) < SURPRISE.cup;                // 깜짝: 결승에서 비김이 세 번 연속 (승부와 무관)
   const rounds = [];
   let alive = Array.from({ length: n }, (_, i) => i);
   while (alive.length > 1) {
     let pool = shuffle(alive.slice());
-    let bye = -1;
-    if (pool.length % 2) {                               // 홀수면 한 명 부전승 — 아직 안 받아 본 사람 중에서 무작위
-      const fresh = pool.filter((p) => !hadBye.has(p));
-      bye = (fresh.length ? fresh : pool)[0];
-      hadBye.add(bye);
-      pool = pool.filter((p) => p !== bye);
-    }
+    const bye = pool.length % 2 ? pool.pop() : -1;      // 홀수면 무작위 한 명이 부전패 → 바로 올라감
     const final = pool.length === 2 && bye < 0;
     const matches = [];
     for (let i = 0; i < pool.length; i += 2) {
       const a = pool[i], b = pool[i + 1];
-      const lose = a === loser ? a : b === loser ? b : rand(2) ? a : b;
-      matches.push({ a, b, lose, final, ...rpsThrows(final && drama ? 3 : rand(100) < 20 ? 1 : 0) });
+      matches.push({ a, b, lose: rand(2) ? a : b, final, ...rpsThrows(final && drama ? 3 : rand(100) < 20 ? 1 : 0) });
     }
     rounds.push({ matches, bye, final });
     alive = matches.map((m) => m.lose).concat(bye >= 0 ? [bye] : []);
   }
-  return { loser, rounds, drama };
+  return { loser: alive[0], rounds, drama };
 }
 
 function cupGame(token) {
@@ -1350,8 +1342,8 @@ function cupGame(token) {
       const side = (p) => `<span class="${fin && p !== m.lose ? 'safe' : ''}">${short(p)}</span>`;
       const tag = fin ? `<span class="tag up">${esc(pname(m.lose))} ${R.final ? '당첨' : '↑'}</span>` : '';
       return `<div class="mrow ${i === mi && !fin ? 'now' : ''}">${side(m.a)}<i>vs</i>${side(m.b)}${tag}</div>`;
-    }).join('')}${R.bye >= 0 ? `<div class="mrow bye">${short(R.bye)}<span class="tag">부전승 ↑</span></div>
-      <p class="hint">부전승도 당첨 확률은 똑같아요</p>` : ''}`;
+    }).join('')}${R.bye >= 0 ? `<div class="mrow bye">${short(R.bye)}<span class="tag up">부전패 ↑</span></div>
+      <p class="hint">부전패: 이번 판 없이 바로 올라가요</p>` : ''}`;
   }
   function setup() {
     const m = plan.rounds[r].matches[mi];
