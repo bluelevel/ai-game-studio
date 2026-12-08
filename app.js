@@ -1316,18 +1316,33 @@ function chairsGame(token) {
 /* ================= 5·6. 가위바위보 (공통) ================= */
 const HAND = ['✊', '✌️', '✋'];                       // 0 바위, 1 가위, 2 보
 const beater = (h) => (h + 2) % 3;                    // h 를 이기는 손
-// 한 판에서 내는 손들 — 비김 ties 번 뒤에 승부. 진 쪽 손(lh)은 무작위, 이긴 쪽은 그 손을 이기는 손
-function rpsThrows(ties) {
-  const t = Array.from({ length: ties }, () => rand(3));
-  const lh = rand(3);
-  return { ties: t, lh, wh: beater(lh) };
+// ※ 가위바위보 두 게임은 공정성 원칙의 예외 (사용자 결정): 당첨자를 먼저 정하지 않고, 판마다
+// 모든 사람이 각자 crypto 난수로 가위·바위·보를 낸다 (진짜 가위바위보). 깜짝 이벤트는 마지막 판
+// 앞에 '모두 같은 손' 비김을 세 번 끼워 넣는 연출이라 승부에는 영향이 없다.
+// 한 사람씩 손을 내서 승부가 날 때까지 — 비긴 손들(ties)과 승부 난 손(hands), 진 사람들(lose)
+function rpsRound(alive, dramaTies) {
+  const ties = [];
+  for (let i = 0; i < dramaTies; i++) { const h = rand(3); ties.push(alive.map(() => h)); }
+  for (;;) {
+    const hands = alive.map(() => rand(3));
+    const kinds = new Set(hands);
+    if (kinds.size !== 2) { ties.push(hands); continue; }   // 모두 같거나 세 가지가 다 나오면 비김
+    const [x, y] = [...kinds];
+    const lh = beater(x) === y ? x : y;                     // 진 손
+    return { ties, hands, lh, wh: beater(lh), lose: alive.filter((_, i) => hands[i] === lh), dramaTies };
+  }
+}
+// 비김 안내 — 깜짝 비김(앞의 dramaTies 번)은 노랗게 강조
+function tieNote(i, dramaTies) {
+  if (i === 0) return { html: '<b>비김!</b> 다시 한 번', big: false };
+  if (i < dramaTies) return { html: `<b style="color:#ffd23f">${i === 1 ? '또' : '또또'} 비김!!</b>`, big: true };
+  return { html: `<b>또 비김!</b> ${i + 1}번째`, big: false };
 }
 
 /* ================= 5. 가위바위보 토너먼트 ================= */
-// 진 사람이 올라가는 토너먼트. ※ 공정성 원칙의 유일한 예외 (사용자 결정):
-// 당첨자를 먼저 정하지 않고, 대결마다 crypto 난수로 반반 승부를 낸다. 대진과 부전패는 라운드마다
-// 완전히 새로 섞는다. 대진을 뽑기 전에는 누구나 1/n 이지만, 부전패를 받은 사람은 첫 판 없이 바로
-// 올라가 한 판에 다 걸리므로 그 순간부터는 더 불리해진다 (예: 3명이면 부전패 50%, 나머지 25%).
+// 진 사람이 올라가는 토너먼트. 대결마다 두 사람이 각자 무작위로 손을 내 승부를 낸다 (위의 예외).
+// 대진과 부전패는 라운드마다 완전히 새로 섞는다. 대진을 뽑기 전에는 누구나 1/n 이지만, 부전패를 받은
+// 사람은 첫 판 없이 바로 올라가 한 판에 다 걸리므로 더 불리해진다 (예: 3명이면 부전패 50%, 나머지 25%).
 function planCup(n) {
   const drama = rand(100) < SURPRISE.cup;                // 깜짝: 결승에서 비김이 세 번 연속 (승부와 무관)
   const rounds = [];
@@ -1339,7 +1354,8 @@ function planCup(n) {
     const matches = [];
     for (let i = 0; i < pool.length; i += 2) {
       const a = pool[i], b = pool[i + 1];
-      matches.push({ a, b, lose: rand(2) ? a : b, final, ...rpsThrows(final && drama ? 3 : rand(100) < 20 ? 1 : 0) });
+      const t = rpsRound([a, b], final && drama ? 3 : 0);
+      matches.push({ a, b, lose: t.lose[0], final, ties: t.ties, hands: t.hands, dramaTies: t.dramaTies });
     }
     rounds.push({ matches, bye, final });
     alive = matches.map((m) => m.lose).concat(bye >= 0 ? [bye] : []);
@@ -1393,13 +1409,13 @@ function cupGame(token) {
   function show(ha, hb) {
     hands().forEach((el, i) => { el.textContent = HAND[i ? hb : ha]; el.classList.remove('shake', 'pop'); void el.offsetWidth; el.classList.add('pop'); });
   }
-  async function chant() {
+  async function chant(fast) {                            // 비김이 이어지면 구호를 조금 빠르게
     for (const [w, k] of [['가위', 0], ['바위', 1], ['보!', 2]]) {
       if (token !== runToken) return;
       msg.innerHTML = `<b>${w}</b>`;
       hands().forEach((el) => { el.textContent = '✊'; el.classList.remove('shake', 'pop'); void el.offsetWidth; el.classList.add('shake'); });
       if (k < 2) sfx.tick(); else sfx.go();
-      await sleep(k < 2 ? 420 : 160);
+      await sleep(k < 2 ? (fast ? 300 : 420) : 160);
     }
   }
 
@@ -1410,17 +1426,18 @@ function cupGame(token) {
     if (!playing) { playing = true; sfx.music(SONGS.cup, token); }     // 첫 대결부터 결과까지 음악
     sfx.musicRate(m.final ? 1.15 : 1);
     for (let i = 0; i < m.ties.length; i++) {
-      await chant();
+      await chant(i >= 2);
       if (token !== runToken) return;
-      show(m.ties[i], m.ties[i]);
-      if (i > 0 && plan.drama && m.final) { msg.innerHTML = `<b style="color:#ffd23f">${i === 1 ? '또' : '또또'} 비김!!</b>`; sfx.twist(); buzz([60, 40, 60]); }
-      else { msg.innerHTML = '<b>비김!</b> 다시 한 번'; sfx.step(); }
-      await sleep(1000);
+      show(m.ties[i][0], m.ties[i][1]);
+      const note = tieNote(i, m.dramaTies);
+      msg.innerHTML = note.html;
+      if (note.big) { sfx.twist(); buzz([60, 40, 60]); } else sfx.step();
+      await sleep(i >= 2 && !note.big ? 750 : 1000);
     }
-    await chant();
+    await chant(m.ties.length >= 2);
     if (token !== runToken) return;
     const aLose = m.lose === m.a;
-    show(aLose ? m.lh : m.wh, aLose ? m.wh : m.lh);
+    show(m.hands[0], m.hands[1]);
     (aLose ? sideA : sideB).classList.add('lose');
     (aLose ? sideB : sideA).classList.add('win');
     sfx.pass();
@@ -1444,34 +1461,18 @@ function cupGame(token) {
 }
 
 /* ================= 6. 다같이 가위바위보 ================= */
-// 남은 사람이 다 같이 내고, 진 사람끼리 또 한다. 마지막 한 명이 당첨.
-// 당첨자(loser)를 먼저 균등하게 뽑고, 판마다 loser 는 늘 진 쪽에 넣는다.
-// 다른 사람은 각자 반반으로 진 쪽/이긴 쪽에 나뉜다 (모두 진 쪽이면 다시 나눈다).
+// 남은 사람이 다 같이 각자 무작위로 손을 내고 (위의 예외), 진 사람끼리 또 한다. 마지막 한 명이 당첨.
+// 모두가 똑같은 규칙으로 내므로 누구나 당첨 확률은 1/n 이다. 사람이 많을수록 비김이 잦다.
 function planAll(n) {
-  const loser = rand(n);
-  const drama = rand(100) < SURPRISE.rpsall;             // 깜짝: 마지막 판에서 비김이 세 번 연속
+  const drama = rand(100) < SURPRISE.rpsall;             // 깜짝: 둘만 남은 판에서 비김이 세 번 연속
   const rounds = [];
   let alive = Array.from({ length: n }, (_, i) => i);
   while (alive.length > 1) {
-    let lose;
-    do { lose = alive.filter((p) => p === loser || rand(2)); } while (lose.length === alive.length);
-    const last = lose.length === 1;
-    const nt = last && drama ? 3 : rand(100) < 25 ? 1 : 0;
-    const ties = [];
-    for (let i = 0; i < nt; i++) {                       // 비김: 모두 같은 손, 또는 (3명 이상이면) 세 가지 손이 다 나옴
-      if (alive.length >= 3 && rand(2)) {
-        const h = alive.map(() => rand(3));
-        shuffle(alive.map((_, k) => k)).slice(0, 3).forEach((k, j) => { h[k] = j; });
-        ties.push(h);
-      } else {
-        const one = rand(3);
-        ties.push(alive.map(() => one));
-      }
-    }
-    rounds.push({ alive, lose, last, ties, ...rpsThrows(0) });
-    alive = lose;
+    const t = rpsRound(alive, alive.length === 2 && drama ? 3 : 0);
+    rounds.push({ alive, last: t.lose.length === 1, ...t });
+    alive = t.lose;
   }
-  return { loser, rounds, drama };
+  return { loser: alive[0], rounds, drama };
 }
 
 function allGame(token) {
@@ -1489,13 +1490,13 @@ function allGame(token) {
   const cards = [...stage.querySelectorAll('.rp')];
   const handOf = (p) => $('.hand', cards[p]);
 
-  async function chant(alive) {
+  async function chant(alive, fast) {                     // 비김이 이어지면 구호를 조금 빠르게
     for (const [w, k] of [['가위', 0], ['바위', 1], ['보!', 2]]) {
       if (token !== runToken) return;
       msg.innerHTML = `<b>${w}</b>`;
       alive.forEach((p) => { const el = handOf(p); el.textContent = '✊'; el.classList.remove('shake', 'pop'); void el.offsetWidth; el.classList.add('shake'); });
       if (k < 2) sfx.tick(); else sfx.go();
-      await sleep(k < 2 ? 420 : 160);
+      await sleep(k < 2 ? (fast ? 300 : 420) : 160);
     }
   }
   function show(alive, hs) {
@@ -1510,16 +1511,17 @@ function allGame(token) {
     sfx.musicRate(R.alive.length === 2 ? 1.15 : 1);                     // 둘만 남으면 조금 빨라진다
     cards.forEach((c) => c.classList.remove('lose'));
     for (let i = 0; i < R.ties.length; i++) {
-      await chant(R.alive);
+      await chant(R.alive, i >= 2);
       if (token !== runToken) return;
       show(R.alive, R.ties[i]);
-      if (i > 0 && plan.drama && R.last) { msg.innerHTML = `<b style="color:#ffd23f">${i === 1 ? '또' : '또또'} 비김!!</b>`; sfx.twist(); buzz([60, 40, 60]); }
-      else { msg.innerHTML = '<b>비김!</b> 다시 한 번'; sfx.step(); }
-      await sleep(1100);
+      const note = tieNote(i, R.dramaTies);
+      msg.innerHTML = note.html;
+      if (note.big) { sfx.twist(); buzz([60, 40, 60]); } else sfx.step();
+      await sleep(i >= 2 && !note.big ? 800 : 1100);
     }
-    await chant(R.alive);
+    await chant(R.alive, R.ties.length >= 2);
     if (token !== runToken) return;
-    show(R.alive, R.alive.map((p) => (R.lose.includes(p) ? R.lh : R.wh)));
+    show(R.alive, R.hands);
     sfx.pass();
     buzz(15);
     R.alive.forEach((p) => {
