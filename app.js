@@ -11,7 +11,7 @@ const MAX_P = 10;
 const STORE_KEY = 'bokbulbok-v1';
 const TAU = Math.PI * 2;
 // 깜짝 이벤트가 나올 확률(%) — 사다리 연장, 룰렛 한 바퀴 더, 달리기 부스터, 의자 뺏기 가짜 멈춤
-const SURPRISE = { ladder: 25, roulette: 25, race: 25, chairs: 25 };
+const SURPRISE = { ladder: 25, roulette: 25, race: 25, chairs: 25, cup: 25, rpsall: 25 };
 
 // 날짜 키 'YYYY-MM-DD' (폰의 현지 시각 기준) — 문자열 순서가 곧 날짜 순서
 function dayKey(d = new Date()) {
@@ -1279,11 +1279,243 @@ function chairsGame(token) {
   }, { once: true });
 }
 
+/* ================= 5·6. 가위바위보 (공통) ================= */
+const HAND = ['✊', '✌️', '✋'];                       // 0 바위, 1 가위, 2 보
+const beater = (h) => (h + 2) % 3;                    // h 를 이기는 손
+// 한 판에서 내는 손들 — 비김 ties 번 뒤에 승부. 진 쪽 손(lh)은 무작위, 이긴 쪽은 그 손을 이기는 손
+function rpsThrows(ties) {
+  const t = Array.from({ length: ties }, () => rand(3));
+  const lh = rand(3);
+  return { ties: t, lh, wh: beater(lh) };
+}
+
+/* ================= 5. 가위바위보 토너먼트 ================= */
+// 진 사람이 올라가는 토너먼트. 최종 당첨자(loser)를 먼저 균등하게 뽑고, 대진·부전승은 라운드마다
+// 무작위로 짠다. loser 가 낀 대결은 loser 가 지고, 나머지 대결은 반반으로 정한다.
+// 그래서 부전승을 받든 몇 판을 하든 누구나 당첨 확률은 1/n 이다.
+function planCup(n) {
+  const loser = rand(n);
+  const drama = rand(100) < SURPRISE.cup;                // 깜짝: 결승에서 비김이 세 번 연속
+  const hadBye = new Set();
+  const rounds = [];
+  let alive = Array.from({ length: n }, (_, i) => i);
+  while (alive.length > 1) {
+    let pool = shuffle(alive.slice());
+    let bye = -1;
+    if (pool.length % 2) {                               // 홀수면 한 명 부전승 — 아직 안 받아 본 사람 중에서 무작위
+      const fresh = pool.filter((p) => !hadBye.has(p));
+      bye = (fresh.length ? fresh : pool)[0];
+      hadBye.add(bye);
+      pool = pool.filter((p) => p !== bye);
+    }
+    const final = pool.length === 2 && bye < 0;
+    const matches = [];
+    for (let i = 0; i < pool.length; i += 2) {
+      const a = pool[i], b = pool[i + 1];
+      const lose = a === loser ? a : b === loser ? b : rand(2) ? a : b;
+      matches.push({ a, b, lose, final, ...rpsThrows(final && drama ? 3 : rand(100) < 20 ? 1 : 0) });
+    }
+    rounds.push({ matches, bye, final });
+    alive = matches.map((m) => m.lose).concat(bye >= 0 ? [bye] : []);
+  }
+  return { loser, rounds, drama };
+}
+
+function cupGame(token) {
+  const n = state.players.length;
+  const plan = planCup(n);
+  let r = 0, mi = 0;
+  const done = [];                                       // 이번 라운드에서 끝난 대결 번호
+
+  stage.innerHTML = `
+    <p class="turn" id="k-msg"></p>
+    <div class="arena">
+      <div class="duel" id="k-a"></div>
+      <div class="vs">VS</div>
+      <div class="duel" id="k-b"></div>
+    </div>
+    <button class="btn primary big" id="k-go">가위바위보!</button>
+    <div class="bracket" id="k-bracket"></div>`;
+  const msg = $('#k-msg');
+  const go = $('#k-go');
+  const sideA = $('#k-a'), sideB = $('#k-b');
+
+  const duelHTML = (p) => `${avatar(p)}<span class="nm">${esc(pname(p))}</span><span class="hand">✊</span>`;
+  const short = (p) => `<span class="who">${avatar(p)}<span>${esc(pname(p))}</span></span>`;
+  function renderBracket() {
+    const R = plan.rounds[r];
+    const title = R.final ? '결승 · 지면 당첨' : `${r + 1}라운드 · 진 사람이 올라가요`;
+    $('#k-bracket').innerHTML = `<h3>${title}</h3>${R.matches.map((m, i) => {
+      const fin = done.includes(i);
+      const side = (p) => `<span class="${fin && p !== m.lose ? 'safe' : ''}">${short(p)}</span>`;
+      const tag = fin ? `<span class="tag up">${esc(pname(m.lose))} ${R.final ? '당첨' : '↑'}</span>` : '';
+      return `<div class="mrow ${i === mi && !fin ? 'now' : ''}">${side(m.a)}<i>vs</i>${side(m.b)}${tag}</div>`;
+    }).join('')}${R.bye >= 0 ? `<div class="mrow bye">${short(R.bye)}<span class="tag">부전승 ↑</span></div>
+      <p class="hint">부전승도 당첨 확률은 똑같아요</p>` : ''}`;
+  }
+  function setup() {
+    const m = plan.rounds[r].matches[mi];
+    sideA.className = 'duel'; sideB.className = 'duel';
+    sideA.innerHTML = duelHTML(m.a);
+    sideB.innerHTML = duelHTML(m.b);
+    msg.innerHTML = m.final ? `결승! ${named(m.a)} vs ${named(m.b)}` : `${named(m.a)} vs ${named(m.b)}`;
+    go.textContent = m.final ? '결승 가위바위보!' : '가위바위보!';
+    go.disabled = false;
+    renderBracket();
+  }
+  const hands = () => [$('.hand', sideA), $('.hand', sideB)];
+  function show(ha, hb) {
+    hands().forEach((el, i) => { el.textContent = HAND[i ? hb : ha]; el.classList.remove('shake', 'pop'); void el.offsetWidth; el.classList.add('pop'); });
+  }
+  async function chant() {
+    for (const [w, k] of [['가위', 0], ['바위', 1], ['보!', 2]]) {
+      if (token !== runToken) return;
+      msg.innerHTML = `<b>${w}</b>`;
+      hands().forEach((el) => { el.textContent = '✊'; el.classList.remove('shake', 'pop'); void el.offsetWidth; el.classList.add('shake'); });
+      if (k < 2) sfx.tick(); else sfx.go();
+      await sleep(k < 2 ? 420 : 160);
+    }
+  }
+
+  go.addEventListener('click', async () => {
+    if (go.disabled) return;
+    go.disabled = true;
+    const m = plan.rounds[r].matches[mi];
+    for (let i = 0; i < m.ties.length; i++) {
+      await chant();
+      if (token !== runToken) return;
+      show(m.ties[i], m.ties[i]);
+      if (i > 0 && plan.drama && m.final) { msg.innerHTML = `<b style="color:#ffd23f">${i === 1 ? '또' : '또또'} 비김!!</b>`; sfx.twist(); }
+      else { msg.innerHTML = '<b>비김!</b> 다시 한 번'; sfx.step(); }
+      await sleep(1000);
+    }
+    await chant();
+    if (token !== runToken) return;
+    const aLose = m.lose === m.a;
+    show(aLose ? m.lh : m.wh, aLose ? m.wh : m.lh);
+    (aLose ? sideA : sideB).classList.add('lose');
+    (aLose ? sideB : sideA).classList.add('win');
+    sfx.pass();
+    done.push(mi);
+    renderBracket();
+    if (m.final) {
+      msg.innerHTML = `${named(m.lose)} 당첨!`;
+      go.remove();
+      showResult(plan.loser);
+      return;
+    }
+    msg.innerHTML = `${named(m.lose)} 졌어요 → 올라가요`;
+    await sleep(1400);
+    if (token !== runToken) return;
+    mi++;
+    if (mi >= plan.rounds[r].matches.length) { r++; mi = 0; done.length = 0; }
+    setup();
+  });
+  setup();
+}
+
+/* ================= 6. 다같이 가위바위보 ================= */
+// 남은 사람이 다 같이 내고, 진 사람끼리 또 한다. 마지막 한 명이 당첨.
+// 당첨자(loser)를 먼저 균등하게 뽑고, 판마다 loser 는 늘 진 쪽에 넣는다.
+// 다른 사람은 각자 반반으로 진 쪽/이긴 쪽에 나뉜다 (모두 진 쪽이면 다시 나눈다).
+function planAll(n) {
+  const loser = rand(n);
+  const drama = rand(100) < SURPRISE.rpsall;             // 깜짝: 마지막 판에서 비김이 세 번 연속
+  const rounds = [];
+  let alive = Array.from({ length: n }, (_, i) => i);
+  while (alive.length > 1) {
+    let lose;
+    do { lose = alive.filter((p) => p === loser || rand(2)); } while (lose.length === alive.length);
+    const last = lose.length === 1;
+    const nt = last && drama ? 3 : rand(100) < 25 ? 1 : 0;
+    const ties = [];
+    for (let i = 0; i < nt; i++) {                       // 비김: 모두 같은 손, 또는 (3명 이상이면) 세 가지 손이 다 나옴
+      if (alive.length >= 3 && rand(2)) {
+        const h = alive.map(() => rand(3));
+        shuffle(alive.map((_, k) => k)).slice(0, 3).forEach((k, j) => { h[k] = j; });
+        ties.push(h);
+      } else {
+        const one = rand(3);
+        ties.push(alive.map(() => one));
+      }
+    }
+    rounds.push({ alive, lose, last, ties, ...rpsThrows(0) });
+    alive = lose;
+  }
+  return { loser, rounds, drama };
+}
+
+function allGame(token) {
+  const n = state.players.length;
+  const plan = planAll(n);
+  let r = 0;
+  stage.innerHTML = `
+    <p class="turn" id="a-msg">다 같이 내요 · 진 사람끼리 또!</p>
+    <div class="rps-circle ${n <= 4 ? 'few' : ''}">${state.players.map((_, p) => `
+      <div class="rp" data-p="${p}">${avatar(p)}<span class="nm">${esc(pname(p))}</span><span class="hand">✊</span><span class="tag"></span></div>`).join('')}
+    </div>
+    <button class="btn primary big" id="a-go">다 같이 가위바위보!</button>`;
+  const msg = $('#a-msg');
+  const go = $('#a-go');
+  const cards = [...stage.querySelectorAll('.rp')];
+  const handOf = (p) => $('.hand', cards[p]);
+
+  async function chant(alive) {
+    for (const [w, k] of [['가위', 0], ['바위', 1], ['보!', 2]]) {
+      if (token !== runToken) return;
+      msg.innerHTML = `<b>${w}</b>`;
+      alive.forEach((p) => { const el = handOf(p); el.textContent = '✊'; el.classList.remove('shake', 'pop'); void el.offsetWidth; el.classList.add('shake'); });
+      if (k < 2) sfx.tick(); else sfx.go();
+      await sleep(k < 2 ? 420 : 160);
+    }
+  }
+  function show(alive, hs) {
+    alive.forEach((p, i) => { const el = handOf(p); el.textContent = HAND[hs[i]]; el.classList.remove('shake', 'pop'); void el.offsetWidth; el.classList.add('pop'); });
+  }
+
+  go.addEventListener('click', async () => {
+    if (go.disabled) return;
+    go.disabled = true;
+    const R = plan.rounds[r];
+    cards.forEach((c) => c.classList.remove('lose'));
+    for (let i = 0; i < R.ties.length; i++) {
+      await chant(R.alive);
+      if (token !== runToken) return;
+      show(R.alive, R.ties[i]);
+      if (i > 0 && plan.drama && R.last) { msg.innerHTML = `<b style="color:#ffd23f">${i === 1 ? '또' : '또또'} 비김!!</b>`; sfx.twist(); }
+      else { msg.innerHTML = '<b>비김!</b> 다시 한 번'; sfx.step(); }
+      await sleep(1100);
+    }
+    await chant(R.alive);
+    if (token !== runToken) return;
+    show(R.alive, R.alive.map((p) => (R.lose.includes(p) ? R.lh : R.wh)));
+    sfx.pass();
+    R.alive.forEach((p) => {
+      if (R.lose.includes(p)) cards[p].classList.add('lose');
+      else { cards[p].classList.add('out'); $('.tag', cards[p]).textContent = '통과'; }
+    });
+    if (R.last) {
+      msg.innerHTML = `${named(plan.loser)} 당첨!`;
+      go.remove();
+      showResult(plan.loser);
+      return;
+    }
+    msg.innerHTML = `${HAND[R.wh]} ${R.alive.length - R.lose.length}명 통과 · ${HAND[R.lh]} ${R.lose.length}명 다시!`;
+    r++;
+    await sleep(900);
+    if (token !== runToken) return;
+    go.textContent = `남은 ${R.lose.length}명 가위바위보!`;
+    go.disabled = false;
+  });
+}
+
 const GAMES = {
   ladder: { title: '사다리 타기', start: ladderGame },
   roulette: { title: '룰렛', start: rouletteGame },
   race: { title: '달리기 경주', start: raceGame },
   chairs: { title: '의자 뺏기', start: chairsGame },
+  cup: { title: '가위바위보 토너먼트', start: cupGame },
+  rpsall: { title: '다같이 가위바위보', start: allGame },
 };
 
 renderSound();
