@@ -266,6 +266,40 @@ const SONGS = {
       },
     };
   })(),
+  // 가위바위보 토너먼트: 긴장감 있는 대결 행진곡 (라단조) — 결승에서는 조금 빨라진다
+  cup: (() => {
+    const lead = seq(`D5 . D5 F5 A5 . F5 . | G5 . E5 . C#5 . A4 . | D5 . D5 F5 A5 . D6 . | C6 A5 G5 E5 D5 . . .
+                      F5 . F5 G5 A5 . A5 . | A#5 . A5 G5 E5 . A4 . | D5 . F5 . E5 . C#5 . | D5 . A4 . D5 . . .`);
+    const roots = ['D3', 'A2', 'D3', 'A2', 'D3', 'G2', 'A2', 'D3'].map(hz);
+    return {
+      step: 0.14,
+      play(i, t, v) {
+        const k = i % lead.length;
+        const root = roots[Math.floor(k / 8)];
+        if (lead[k]) v(lead[k], 0.11, 'square', 0.03);
+        if (k % 2 === 0) v(k % 4 === 0 ? root : root * 1.5, 0.12, 'triangle', 0.11);
+        if (k % 4 === 0) v(70, 0.09, 'sine', 0.2);                          // 둥 (북)
+        if (k % 2 === 1) v(0, 0.03, 'hat', 0.03);
+      },
+    };
+  })(),
+  // 다같이 가위바위보: 손뼉 치며 부르는 듯한 통통 튀는 곡 (바장조)
+  rpsall: (() => {
+    const lead = seq(`C5 . F5 . A5 G5 F5 . | G5 . A5 . G5 . C5 . | C5 . F5 . A5 G5 F5 A5 | C6 . A5 . F5 . . .
+                      A#5 . A#5 A5 G5 . G5 . | A5 . A5 G5 F5 . F5 . | G5 . E5 . C5 D5 E5 . | F5 . C5 . F5 . . .`);
+    const roots = ['F2', 'C3', 'F2', 'F2', 'A#2', 'F2', 'C3', 'F2'].map(hz);
+    return {
+      step: 0.16,
+      play(i, t, v) {
+        const k = i % lead.length;
+        const root = roots[Math.floor(k / 8)];
+        if (lead[k]) v(lead[k], 0.13, 'triangle', 0.09);
+        if (k % 2 === 0) v(k % 4 === 0 ? root : root * 1.5, 0.11, 'square', 0.03);
+        if (k % 4 === 2) v(0, 0.06, 'hat', 0.07);                           // 짝 (손뼉)
+        else v(0, 0.025, 'hat', 0.015);
+      },
+    };
+  })(),
 };
 
 /* ================= 홈 ================= */
@@ -1316,7 +1350,7 @@ function planCup(n) {
 function cupGame(token) {
   const n = state.players.length;
   const plan = planCup(n);
-  let r = 0, mi = 0;
+  let r = 0, mi = 0, playing = false;
   const done = [];                                       // 이번 라운드에서 끝난 대결 번호
 
   stage.innerHTML = `
@@ -1373,11 +1407,13 @@ function cupGame(token) {
     if (go.disabled) return;
     go.disabled = true;
     const m = plan.rounds[r].matches[mi];
+    if (!playing) { playing = true; sfx.music(SONGS.cup, token); }     // 첫 대결부터 결과까지 음악
+    sfx.musicRate(m.final ? 1.15 : 1);
     for (let i = 0; i < m.ties.length; i++) {
       await chant();
       if (token !== runToken) return;
       show(m.ties[i], m.ties[i]);
-      if (i > 0 && plan.drama && m.final) { msg.innerHTML = `<b style="color:#ffd23f">${i === 1 ? '또' : '또또'} 비김!!</b>`; sfx.twist(); }
+      if (i > 0 && plan.drama && m.final) { msg.innerHTML = `<b style="color:#ffd23f">${i === 1 ? '또' : '또또'} 비김!!</b>`; sfx.twist(); buzz([60, 40, 60]); }
       else { msg.innerHTML = '<b>비김!</b> 다시 한 번'; sfx.step(); }
       await sleep(1000);
     }
@@ -1388,6 +1424,7 @@ function cupGame(token) {
     (aLose ? sideA : sideB).classList.add('lose');
     (aLose ? sideB : sideA).classList.add('win');
     sfx.pass();
+    buzz(15);
     done.push(mi);
     renderBracket();
     if (m.final) {
@@ -1440,7 +1477,7 @@ function planAll(n) {
 function allGame(token) {
   const n = state.players.length;
   const plan = planAll(n);
-  let r = 0;
+  let r = 0, playing = false;
   stage.innerHTML = `
     <p class="turn" id="a-msg">다 같이 내요 · 진 사람끼리 또!</p>
     <div class="rps-circle ${n <= 4 ? 'few' : ''}">${state.players.map((_, p) => `
@@ -1469,12 +1506,14 @@ function allGame(token) {
     if (go.disabled) return;
     go.disabled = true;
     const R = plan.rounds[r];
+    if (!playing) { playing = true; sfx.music(SONGS.rpsall, token); }  // 첫 판부터 결과까지 음악
+    sfx.musicRate(R.alive.length === 2 ? 1.15 : 1);                     // 둘만 남으면 조금 빨라진다
     cards.forEach((c) => c.classList.remove('lose'));
     for (let i = 0; i < R.ties.length; i++) {
       await chant(R.alive);
       if (token !== runToken) return;
       show(R.alive, R.ties[i]);
-      if (i > 0 && plan.drama && R.last) { msg.innerHTML = `<b style="color:#ffd23f">${i === 1 ? '또' : '또또'} 비김!!</b>`; sfx.twist(); }
+      if (i > 0 && plan.drama && R.last) { msg.innerHTML = `<b style="color:#ffd23f">${i === 1 ? '또' : '또또'} 비김!!</b>`; sfx.twist(); buzz([60, 40, 60]); }
       else { msg.innerHTML = '<b>비김!</b> 다시 한 번'; sfx.step(); }
       await sleep(1100);
     }
@@ -1482,6 +1521,7 @@ function allGame(token) {
     if (token !== runToken) return;
     show(R.alive, R.alive.map((p) => (R.lose.includes(p) ? R.lh : R.wh)));
     sfx.pass();
+    buzz(15);
     R.alive.forEach((p) => {
       if (R.lose.includes(p)) cards[p].classList.add('lose');
       else { cards[p].classList.add('out'); $('.tag', cards[p]).textContent = '통과'; }
