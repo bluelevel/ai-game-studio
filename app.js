@@ -11,7 +11,7 @@ const MAX_P = 10;
 const STORE_KEY = 'bokbulbok-v1';
 const TAU = Math.PI * 2;
 // 깜짝 이벤트가 나올 확률(%) — 사다리 연장, 룰렛 한 바퀴 더, 달리기 부스터, 의자 뺏기 가짜 멈춤
-const SURPRISE = { ladder: 25, roulette: 25, race: 25, chairs: 25, cup: 25, rpsall: 25 };
+const SURPRISE = { ladder: 10, roulette: 10, race: 10, chairs: 10, cup: 10, rpsall: 10 };   // 깜짝 이벤트 확률(%) — 결과와 무관한 연출
 
 // 날짜 키 'YYYY-MM-DD' (폰의 현지 시각 기준) — 문자열 순서가 곧 날짜 순서
 function dayKey(d = new Date()) {
