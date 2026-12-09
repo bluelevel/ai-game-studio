@@ -258,34 +258,7 @@ canvas { display: block; width: 100%; }
 .rankbar span { display: inline-flex; align-items: center; gap: 3px; }
 .rankbar i { font-style: normal; font-weight: 900; font-size: 14px; color: var(--muted); }
 .rankbar .last i { color: #ff4d4d; }
-.stadium { position: relative; border-radius: 20px; overflow: hidden; border: 3px solid #1d5c33; background: #b84a34; }
-.crowd {
-  height: 46px; border-bottom: 5px solid #fff;
-  background:
-    radial-gradient(circle at 10px 12px, #ffd23f 4px, transparent 5px) 0 0 / 22px 20px,
-    radial-gradient(circle at 10px 12px, #ff7ab8 4px, transparent 5px) 11px 10px / 22px 20px,
-    #3a3670;
-}
-.stadium.running .crowd { animation: cheer .28s steps(2) infinite; }
-@keyframes cheer { to { background-position: 0 -3px, 11px 13px, 0 0; } }
-.lane { position: relative; height: var(--lane-h); background: #c2543c; border-top: 3px solid #ffffffcc; }
-.lane:nth-child(odd) { background: #b84a34; }
-.runner { position: absolute; left: 0; top: 50%; --s: calc(var(--lane-h) * .76); box-shadow: 0 4px 0 #00000055; z-index: 1; }
-.stadium.running .runner:not(.done) { animation: bob .26s ease-in-out infinite alternate; }
-@keyframes bob { from { margin-top: 2px; } to { margin-top: -4px; } }
-.dust {
-  position: absolute; left: 0; top: 50%; width: calc(var(--lane-h) * .9); height: 12px; margin-top: calc(var(--lane-h) * .22);
-  border-radius: 50%; background: radial-gradient(#ffffffbb, transparent 70%); opacity: 0;
-}
-.stadium.running .dust { opacity: 1; animation: puff .3s ease-out infinite; }
-@keyframes puff { from { scale: .5 1; opacity: .9; } to { scale: 1.2 1; opacity: .2; } }
-.tape { position: absolute; right: 46px; top: 51px; bottom: 0; width: 10px; background: repeating-linear-gradient(0deg, #fff 0 10px, #14122b 10px 20px); }
-.rank { position: absolute; right: 0; top: 0; bottom: 0; width: 46px; display: grid; place-items: center; font-size: 15px; font-weight: 900; color: #fff; }
-.runner.boost { box-shadow: 0 0 0 4px #fff, 0 0 22px 10px #ffd23f; }
-.runner.boost::after { content: '🔥'; position: absolute; right: 92%; top: 50%; translate: 0 -50%; font-size: .9em; }
-.lane.lose { background: #4a1630; animation: blink .4s steps(2) 3; }
-.lane.lose .rank { color: #ff8080; }
-@keyframes blink { 50% { background: #ff4d4d; } }
+.track { padding: 0; overflow: hidden; }
 
 /* ---------- 가위바위보 ---------- */
 .hand { display: inline-block; font-size: 56px; line-height: 1; }

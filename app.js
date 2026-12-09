@@ -1062,38 +1062,134 @@ function raceProgress(pts, t) {
 
 function raceGame(token) {
   const n = state.players.length;
-  const laneH = n <= 5 ? 66 : n <= 7 ? 56 : 44;
   const chip = n <= 6 ? 34 : n <= 8 ? 28 : 22;        // 순위표 얼굴 크기
   stage.innerHTML = `
     <div class="rankbar" id="g-rank" style="--s:${chip}px"></div>
-    <div class="stadium" style="--lane-h:${laneH}px">
-      <div class="crowd"></div>
-      ${state.players.map((_, p) => `<div class="lane"><i class="dust"></i>${avatar(p, 'runner')}<span class="rank"></span></div>`).join('')}
-      <i class="tape"></i>
-    </div>
-    <p class="turn" id="g-msg">다 같이 출발 · 꼴찌가 당첨</p>
+    <div class="board track"><canvas id="track"></canvas></div>
+    <p class="turn" id="g-msg">트랙 한 바퀴 · 꼴찌가 당첨</p>
     <button class="btn primary big" id="g-go">출발!</button>`;
   const msg = $('#g-msg');
   const rankbar = $('#g-rank');
-  const stadium = $('.stadium', stage);
-  const lanes = [...stage.querySelectorAll('.lane')];
-  const runnerEls = lanes.map((l) => $('.runner', l));
-  const dusts = lanes.map((l) => $('.dust', l));
-  const ranks = lanes.map((l) => $('.rank', l));
-  const rw = runnerEls[0].offsetWidth;
-  const laneW = lanes[0].clientWidth;                   // 레인 폭은 모두 같고 화면이 세로 고정이라 한 번만 잰다
+  const W = $('.board', stage).clientWidth;
+  const H = Math.max(480, Math.min(580, Math.round(window.innerHeight * 0.6)));
+  const ctx = setupCanvas($('#track'), W, H);
 
-  function place(p, pos) {
-    const front = rw + 6 + pos * (laneW - 56 - rw - 6); // 달리는 캐릭터의 앞쪽 끝 — pos 1 이면 결승선
-    runnerEls[p].style.transform = `translate(${front - rw}px, -50%)`;
-    dusts[p].style.transform = `translateX(${front - rw * 1.75}px)`;
+  // 트랙 모양: 세로로 긴 운동장 (양옆 직선 + 위아래 반원). 오른쪽 직선 가운데가 출발·결승선이고,
+  // 시계 반대 방향으로 한 바퀴 돈다. 같은 진행률이면 레인이 달라도 트랙을 가로지르는 같은 선 위에 서므로
+  // 안쪽·바깥쪽 레인이 앞서 보이거나 뒤처져 보이지 않는다.
+  const laneW = n <= 4 ? 28 : n <= 6 ? 22 : n <= 8 ? 17 : 14;
+  const ar = Math.min(18, laneW * 0.72);                  // 캐릭터 반지름
+  const cx = W / 2, cy = H / 2;
+  const rOut = W / 2 - 10, rIn = rOut - laneW * n, rc = (rOut + rIn) / 2;
+  const h = Math.max(30, H / 2 - 10 - rOut);              // 직선 길이의 절반
+  const ARC = Math.PI * rc, LAP = 4 * h + 2 * ARC;
+  const off = (p) => (p - (n - 1) / 2) * laneW;           // 참가자 p 의 레인 (가운데 선에서 바깥쪽으로)
+  function at(s, o) {                                     // 진행률 s(0..1)일 때 화면 좌표
+    let d = Math.min(1, Math.max(0, s)) * LAP;
+    const r = rc + o;
+    if (d <= h) return [cx + r, cy - d];
+    d -= h;
+    if (d <= ARC) { const t = d / rc; return [cx + r * Math.cos(t), cy - h - r * Math.sin(t)]; }
+    d -= ARC;
+    if (d <= 2 * h) return [cx - r, cy - h + d];
+    d -= 2 * h;
+    if (d <= ARC) { const t = Math.PI + d / rc; return [cx + r * Math.cos(t), cy + h - r * Math.sin(t)]; }
+    d -= ARC;
+    return [cx + r, cy + h - d];
+  }
+  function oval(g, r) {
+    g.beginPath();
+    g.moveTo(cx + r, cy + h);
+    g.lineTo(cx + r, cy - h);
+    g.arc(cx, cy - h, r, 0, Math.PI, true);
+    g.lineTo(cx - r, cy + h);
+    g.arc(cx, cy + h, r, Math.PI, 0, true);
+    g.closePath();
+  }
+  // 안 변하는 트랙은 한 번만 그려 둔다
+  const dpr = window.devicePixelRatio || 1;
+  const bg = document.createElement('canvas');
+  bg.width = Math.ceil(W * dpr); bg.height = Math.ceil(H * dpr);
+  (() => {
+    const g = bg.getContext('2d');
+    g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    g.fillStyle = '#1d5c33'; g.fillRect(0, 0, W, H);
+    oval(g, rOut + 4); g.fillStyle = '#ffffff'; g.fill();
+    oval(g, rOut); g.fillStyle = '#c2543c'; g.fill();
+    for (let k = 1; k < n; k++) {                         // 레인 줄
+      oval(g, rIn + k * laneW);
+      g.strokeStyle = '#ffffffaa'; g.lineWidth = 1.5; g.stroke();
+    }
+    oval(g, rIn); g.fillStyle = '#ffffff'; g.fill();
+    oval(g, rIn - 3);
+    g.save(); g.clip();
+    for (let y = 0; y < H; y += 24) { g.fillStyle = (y / 24) % 2 ? '#3a9d5d' : '#43a866'; g.fillRect(0, y, W, 24); }   // 잔디 줄무늬
+    g.restore();
+    const sq = Math.max(5, Math.min(8, laneW / 3));       // 출발·결승선 (체크무늬)
+    for (let x = cx + rIn, i = 0; x < cx + rOut - 0.1; x += sq, i++) {
+      for (let row = 0; row < 2; row++) {
+        g.fillStyle = (i + row) % 2 ? '#14122b' : '#ffffff';
+        g.fillRect(x, cy - sq + row * sq, Math.min(sq, cx + rOut - x), sq);
+      }
+    }
+    if (rIn >= 70) {                                      // 안쪽 잔디가 넉넉할 때만 글씨
+      g.fillStyle = '#ffffffcc';
+      g.font = '900 22px system-ui, sans-serif';
+      g.textAlign = 'center'; g.textBaseline = 'middle';
+      g.fillText('🏁 한 바퀴', cx - 8, cy);
+    }
+  })();
+
+  const pos = new Array(n).fill(0);
+  const rankOf = new Array(n).fill(0);                    // 도착 등수 (0 = 아직)
+  let boostP = -1, loser = -1, t = 0;
+  function draw() {
+    ctx.clearRect(0, 0, W, H);
+    ctx.drawImage(bg, 0, 0, W, H);
+    const order = [...Array(n).keys()].sort((x, y) => pos[x] - pos[y]);   // 앞선 사람이 위에 보이게
+    for (const p of order) {
+      const done = rankOf[p] > 0 || p === loser;
+      const running = t > 0 && !done;
+      if (running) {                                      // 지나온 자국
+        for (const [k, al] of [[0.018, 0.28], [0.034, 0.14]]) {
+          const [x, y] = at(pos[p] - k, off(p));
+          ctx.beginPath(); ctx.arc(x, y, ar * 0.8, 0, TAU);
+          ctx.fillStyle = color(p); ctx.globalAlpha = al; ctx.fill(); ctx.globalAlpha = 1;
+        }
+      }
+      const [x, y0] = at(pos[p], off(p));
+      const y = running ? y0 + Math.sin(t / 60 + p) * 2 : y0;             // 달리는 동안 통통
+      if (p === boostP) {
+        ctx.beginPath(); ctx.arc(x, y, ar + 9, 0, TAU);
+        ctx.fillStyle = '#ffd23f88'; ctx.fill();
+        ctx.font = `${Math.round(ar * 1.2)}px system-ui, sans-serif`;
+        ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.fillText('🔥', x - ar * 0.9, y + ar * 0.9);
+      }
+      if (p === loser) {                                  // 꼴찌: 흰 테두리 + 빨간 테두리
+        ctx.beginPath(); ctx.arc(x, y, ar + 7, 0, TAU);
+        ctx.fillStyle = '#ff4d4d'; ctx.fill();
+        ctx.beginPath(); ctx.arc(x, y, ar + 3.5, 0, TAU);
+        ctx.fillStyle = '#ffffff'; ctx.fill();
+      }
+      drawAvatar(ctx, x, y, ar, p);
+      if (rankOf[p] > 0) {                                // 등수 배지
+        const bx = x + ar * 0.8, by = y - ar * 0.8, br = Math.max(8, ar * 0.5);
+        ctx.beginPath(); ctx.arc(bx, by, br, 0, TAU);
+        ctx.fillStyle = '#ffffff'; ctx.fill();
+        ctx.fillStyle = '#16122e';
+        ctx.font = `900 ${Math.round(br * 1.3)}px system-ui, sans-serif`;
+        ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.fillText(rankOf[p], bx, by + 1);
+      }
+    }
   }
   // 위쪽 순위표: 들어온 사람은 등수 고정, 달리는 사람은 지금 위치 순
-  function showRanks(list, loser = -1) {
-    rankbar.innerHTML = list.map((p, r) => `<span class="${p === loser ? 'last' : ''}"><i>${p === loser ? '꼴찌' : r + 1}</i>${avatar(p)}</span>`).join('');
+  function showRanks(list, last = -1) {
+    rankbar.innerHTML = list.map((p, r) => `<span class="${p === last ? 'last' : ''}"><i>${p === last ? '꼴찌' : r + 1}</i>${avatar(p)}</span>`).join('');
   }
-  for (let p = 0; p < n; p++) place(p, 0);
   showRanks(state.players.map((_, p) => p));
+  draw();
 
   $('#g-go').addEventListener('click', (e) => {
     e.currentTarget.remove();
@@ -1102,41 +1198,38 @@ function raceGame(token) {
     const plan = buildRace(n);
     const boost = plan.boost;
     let boosting = false;
-    stadium.classList.add('running');
     const t0 = performance.now();
     let arrived = 0;
     let lastTalk = -1000;
     let lastHoof = 0;
     (function frame(now) {
       if (token !== runToken) return;
-      const t = now - t0;
-      const pos = plan.runners.map((pts) => raceProgress(pts, t));
-      for (let p = 0; p < n; p++) place(p, pos[p]);
+      t = Math.max(1, now - t0);                          // 첫 프레임 시각이 앞설 수 있어 음수 방지
+      for (let p = 0; p < n; p++) pos[p] = raceProgress(plan.runners[p], t);
       if (t - lastHoof > 130) { lastHoof = t; sfx.hoof(); }
       if (boost) {
         const on = t >= boost.from && t < boost.to;
         if (on && !boosting) { sfx.twist(); buzz([60, 40, 60]); }
-        if (on !== boosting) { boosting = on; sfx.musicRate(on ? 1.3 : 1); runnerEls[boost.p].classList.toggle('boost', on); lastTalk = -1000; }
+        if (on !== boosting) { boosting = on; sfx.musicRate(on ? 1.3 : 1); boostP = on ? boost.p : -1; lastTalk = -1000; }
       }
       while (arrived < n - 1 && t >= plan.finish[plan.order[arrived]]) {
         const p = plan.order[arrived++];
-        ranks[p].textContent = `${arrived}등`;
-        runnerEls[p].classList.add('done');
-        dusts[p].hidden = true;
+        rankOf[p] = arrived;
+        pos[p] = 1;
         sfx.pass();
         buzz(12);
       }
       const running = plan.order.slice(arrived).sort((x, y) => pos[y] - pos[x]);
-      if (arrived >= n - 1) {                           // 한 명만 남으면 그 사람이 꼴찌
-        const loser = plan.order[n - 1];
-        stadium.classList.remove('running');
-        lanes[loser].classList.add('lose');
-        ranks[loser].textContent = '꼴찌';
+      if (arrived >= n - 1) {                             // 한 명만 남으면 그 사람이 꼴찌
+        loser = plan.order[n - 1];
+        boostP = -1;
+        draw();
         showRanks(plan.order, loser);
         msg.innerHTML = `${named(loser)} 꼴찌!`;
         showResult(loser);
         return;
       }
+      draw();
       if (t - lastTalk > 350) {
         lastTalk = t;
         showRanks([...plan.order.slice(0, arrived), ...running]);
