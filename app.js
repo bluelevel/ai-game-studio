@@ -1074,28 +1074,35 @@ function raceGame(token) {
   const H = Math.max(480, Math.min(580, Math.round(window.innerHeight * 0.6)));
   const ctx = setupCanvas($('#track'), W, H);
 
-  // 트랙 모양: 세로로 긴 운동장 (양옆 직선 + 위아래 반원). 오른쪽 직선 가운데가 출발·결승선이고,
-  // 시계 반대 방향으로 한 바퀴 돈다. 같은 진행률이면 레인이 달라도 트랙을 가로지르는 같은 선 위에 서므로
-  // 안쪽·바깥쪽 레인이 앞서 보이거나 뒤처져 보이지 않는다.
+  // 트랙 모양: 세로로 긴 운동장 (양옆 직선 + 위아래 반원). 오른쪽 직선 가운데가 결승선이고 시계 반대
+  // 방향으로 돈다. 실제 육상 트랙처럼 모두 같은 거리(1번 레인 한 바퀴)를 달리도록, 바깥 레인일수록
+  // 출발점이 앞에 있다 (계단식 출발). 결승선은 모두 같다.
   const laneW = n <= 4 ? 28 : n <= 6 ? 22 : n <= 8 ? 17 : 14;
   const ar = Math.min(18, laneW * 0.72);                  // 캐릭터 반지름
   const cx = W / 2, cy = H / 2;
-  const rOut = W / 2 - 10, rIn = rOut - laneW * n, rc = (rOut + rIn) / 2;
+  const rOut = W / 2 - 10, rIn = rOut - laneW * n;
   const h = Math.max(30, H / 2 - 10 - rOut);              // 직선 길이의 절반
-  const ARC = Math.PI * rc, LAP = 4 * h + 2 * ARC;
-  const off = (p) => (p - (n - 1) / 2) * laneW;           // 참가자 p 의 레인 (가운데 선에서 바깥쪽으로)
-  function at(s, o) {                                     // 진행률 s(0..1)일 때 화면 좌표
-    let d = Math.min(1, Math.max(0, s)) * LAP;
-    const r = rc + o;
-    if (d <= h) return [cx + r, cy - d];
+  const laneR = (p) => rIn + (p + 0.5) * laneW;           // 참가자 p 의 레인 가운데 반지름 (p=0 이 1번 안쪽 레인)
+  const lapOf = (r) => 4 * h + 2 * Math.PI * r;           // 그 레인 한 바퀴 길이
+  const DIST = lapOf(laneR(0));                           // 모두가 달리는 거리 = 1번 레인 한 바퀴
+  // 반지름 r 레인에서 결승선부터 d 만큼 간 곳의 좌표와 바깥쪽 방향
+  function onLane(d, r) {
+    const L = lapOf(r), A = Math.PI * r;
+    d = ((d % L) + L) % L;
+    if (d <= h) return [cx + r, cy - d, 1, 0];
     d -= h;
-    if (d <= ARC) { const t = d / rc; return [cx + r * Math.cos(t), cy - h - r * Math.sin(t)]; }
-    d -= ARC;
-    if (d <= 2 * h) return [cx - r, cy - h + d];
+    if (d <= A) { const t = d / r; return [cx + r * Math.cos(t), cy - h - r * Math.sin(t), Math.cos(t), -Math.sin(t)]; }
+    d -= A;
+    if (d <= 2 * h) return [cx - r, cy - h + d, -1, 0];
     d -= 2 * h;
-    if (d <= ARC) { const t = Math.PI + d / rc; return [cx + r * Math.cos(t), cy + h - r * Math.sin(t)]; }
-    d -= ARC;
-    return [cx + r, cy + h - d];
+    if (d <= A) { const t = Math.PI + d / r; return [cx + r * Math.cos(t), cy + h - r * Math.sin(t), Math.cos(t), -Math.sin(t)]; }
+    d -= A;
+    return [cx + r, cy + h - d, 1, 0];
+  }
+  const startD = (p) => lapOf(laneR(p)) - DIST;           // 출발점: 바깥 레인일수록 앞
+  function at(p, s) {                                     // 참가자 p 가 진행률 s(0..1)일 때 화면 좌표
+    const [x, y] = onLane(startD(p) + Math.min(1, Math.max(0, s)) * DIST, laneR(p));
+    return [x, y];
   }
   function oval(g, r) {
     g.beginPath();
@@ -1132,6 +1139,13 @@ function raceGame(token) {
         g.fillRect(x, cy - sq + row * sq, Math.min(sq, cx + rOut - x), sq);
       }
     }
+    for (let p = 0; p < n; p++) {                         // 레인마다 출발선 (계단식)
+      const [x, y, nx, ny] = onLane(startD(p), laneR(p));
+      g.beginPath();
+      g.moveTo(x - nx * laneW / 2, y - ny * laneW / 2);
+      g.lineTo(x + nx * laneW / 2, y + ny * laneW / 2);
+      g.strokeStyle = '#ffffff'; g.lineWidth = 3; g.stroke();
+    }
     if (rIn >= 70) {                                      // 안쪽 잔디가 넉넉할 때만 글씨
       g.fillStyle = '#ffffffcc';
       g.font = '900 22px system-ui, sans-serif';
@@ -1152,12 +1166,12 @@ function raceGame(token) {
       const running = t > 0 && !done;
       if (running) {                                      // 지나온 자국
         for (const [k, al] of [[0.018, 0.28], [0.034, 0.14]]) {
-          const [x, y] = at(pos[p] - k, off(p));
+          const [x, y] = at(p, pos[p] - k);
           ctx.beginPath(); ctx.arc(x, y, ar * 0.8, 0, TAU);
           ctx.fillStyle = color(p); ctx.globalAlpha = al; ctx.fill(); ctx.globalAlpha = 1;
         }
       }
-      const [x, y0] = at(pos[p], off(p));
+      const [x, y0] = at(p, pos[p]);
       const y = running ? y0 + Math.sin(t / 60 + p) * 2 : y0;             // 달리는 동안 통통
       if (p === boostP) {
         ctx.beginPath(); ctx.arc(x, y, ar + 9, 0, TAU);
