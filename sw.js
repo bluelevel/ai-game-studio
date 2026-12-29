@@ -17,15 +17,15 @@ self.addEventListener('install', (e) => {
 self.addEventListener('activate', (e) => {
   e.waitUntil(
     caches.keys()
-      .then((keys) => Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k))))
+      .then((keys) => Promise.all(keys.filter((k) => k.startsWith('bokbulbok-') && k !== CACHE).map((k) => caches.delete(k))))
       .then(() => self.clients.claim())
   );
 });
 
 self.addEventListener('fetch', (e) => {
   const url = new URL(e.request.url);
-  // rpg/, rpg3d/ 는 따로 만든 Godot 게임이라 이 앱의 캐시에 넣지 않는다
-  if (e.request.method !== 'GET' || url.origin !== location.origin || /\/rpg(3d)?\//.test(url.pathname)) return;
+  // rpg/, rpg3d/, companions/ 는 따로 만든 게임이라 이 앱의 캐시에 넣지 않는다
+  if (e.request.method !== 'GET' || url.origin !== location.origin || /\/(rpg(3d)?|companions)\//.test(url.pathname)) return;
   const fromCache = () => caches.match(e.request, { ignoreSearch: true })
     .then((hit) => hit || (e.request.mode === 'navigate' ? caches.match('./') : undefined));
   const net = fetch(e.request, { cache: 'no-cache' }).then((res) => {

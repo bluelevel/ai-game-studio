@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>생각하는 동료들</title>
+<meta name="claude:search" content="한국어 턴제 전투 RPG 데모. 플레이어는 검사 카이를 조종하고 치유사 리나, 전사 보른, 마법사 세라에게 말로 명령을 내린다. 동료는 성격과 기억, 관계를 보고 스스로 행동을 고르며 명령을 거부하기도 한다. 저장과 불러오기, 동료의 추억 수첩, 기술 쿨타임, 타격 동작과 효과음, 노을 진 숲 배경, 전투 사이 모닥불 대화. AI companions JRPG, turn-based battle game.">
+<meta name="theme-color" content="#10262b">
+<meta name="description" content="동료가 스스로 생각하는 턴제 RPG. 성격과 기억, 관계에 따라 행동하고 명령을 거부하기도 한다.">
+<meta property="og:title" content="생각하는 동료들"><meta property="og:description" content="동료가 기억하고, 삐치고, 지켜 주는 턴제 RPG"><meta property="og:type" content="website">
+<meta property="og:url" content="https://bluelevel.github.io/ai-game-studio/companions/"><meta property="og:image" content="https://bluelevel.github.io/ai-game-studio/companions/icons/og.png">
+<link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="icons/icon-192.png"><link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <h1>생각하는 동료들</h1>
+  <span id="place"></span>
+  <button id="menu" type="button" aria-expanded="false" aria-controls="tools">메뉴</button>
+  <div id="tools">
+  <button id="saves" type="button">저장 / 불러오기</button>
+  <button id="speed" type="button" aria-label="전투 속도">속도 1배</button>
+  <label id="vol">소리 <input id="volume" type="range" min="0" max="100" step="5" aria-label="소리 크기"></label>
+  <button id="brain" type="button" title="AI 판단과 저장된 기본 행동을 바꿔 가며 비교할 수 있습니다"></button>
+  </div>
+</header>
+<main>
+  <section id="stage" aria-label="전투 장면">
+    <div id="world">
+    <svg id="scene" viewBox="0 0 1200 420" preserveAspectRatio="xMidYMax slice" aria-hidden="true"></svg>
+    <div id="allies"></div>
+    <div id="foes"></div>
+    <div id="fire" hidden></div>
+    <div id="fx" aria-hidden="true"></div>
+    </div>
+    <ol id="turns" aria-label="행동 순서"></ol>
+    <p id="ticker" role="status"></p>
+  </section>
+  <section id="desk">
+    <div id="left"><div id="play"></div><div id="plots"></div></div>
+    <div id="minds"></div>
+  </section>
+  <details id="logbox"><summary>전투 기록</summary><ol id="log"></ol></details>
+  <nav id="tabs" aria-label="화면 전환"><button type="button" data-tab="play">행동</button><button type="button" data-tab="minds">동료</button><button type="button" data-tab="foes">적</button><button type="button" data-tab="log">기록</button></nav>
+</main>
+<dialog id="album" aria-labelledby="albumtitle"><div id="albumbody"></div><button type="button" id="albumclose">닫기</button></dialog>
+<dialog id="savebox" aria-labelledby="savetitle">
+  <h2 id="savetitle">저장 / 불러오기</h2>
+  <p id="savemsg" role="status"></p>
+  <div id="slots"></div>
+  <details><summary>다른 기기로 옮기기</summary>
+    <label for="code">저장 코드</label><textarea id="code" rows="3" spellcheck="false" placeholder="옮겨 온 저장 코드를 여기에 붙여넣으세요"></textarea>
+    <div class="row"><button type="button" id="codeout">지금 상태를 코드로 복사</button><button type="button" id="codein">이 코드로 불러오기</button></div></details>
+  <button type="button" id="saveclose">닫기</button>
+</dialog>
+<script src="rules.js"></script>
+<script src="ai.js"></script>
+<script src="sprites.js"></script>
+<script src="fx.js"></script>
+<script src="save.js"></script>
+<script src="ui.js"></script>
+</body>
+</html>

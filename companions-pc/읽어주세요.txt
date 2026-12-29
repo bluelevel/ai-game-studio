@@ -1,0 +1,31 @@
+﻿생각하는 동료들 (턴제 전투 데모)
+
+[AI와 함께 플레이: Windows]
+start.bat 을 두 번 클릭하세요.
+처음에는 llama.cpp(AI 실행 프로그램)와 AI 모델(약 2.5GB)을 내려받습니다.
+그 뒤로는 인터넷 없이 됩니다.
+메모리 8GB 이상을 권장합니다. 그래픽카드가 없으면 동료가 생각하는 데 오래 걸립니다.
+
+[AI 없이 바로 플레이]
+game\index.html 을 두 번 클릭하세요. 동료는 저장된 기본 행동으로 움직입니다.
+
+[조작]
+마우스 또는 숫자 키로 기술과 대상을 고르고, Esc로 되돌립니다.
+오른쪽 위에서 소리와 전투 속도를 바꿉니다.
+
+[저장]
+라운드마다 자동 저장되고, 직접 저장하는 슬롯이 3개 있습니다.
+저장은 게임을 연 브라우저 안에 보관됩니다. 브라우저의 사이트 데이터를 지우면 함께 지워집니다.
+start.bat 과 index.html 은 저장이 따로입니다. 서로 옮길 때는 저장 코드를 쓰세요.
+
+[고쳐 보기]
+성격과 말투        game\ai.js 의 PERSONA (동료), FOES (적)
+능력치, 스킬, 적   game\rules.js 의 PARTY, SKILLS, STAGES
+쿨타임             game\rules.js 의 SKILLS 안 cd
+동작과 효과음      game\fx.js
+처음 기억과 관계   game\rules.js 의 PARTY 안 mem, rel
+기억하는 개수      game\rules.js 의 KEEP (소중한 추억), RECENT (최근 기억)
+다른 AI 모델       폴더에 model.gguf 라는 이름으로 넣기
+
+[사용한 AI]
+Qwen3-4B-Instruct-2507 (Apache 2.0), llama.cpp (MIT)

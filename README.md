@@ -59,3 +59,13 @@ GODOT=/path/to/godot FONT_SRC=/path/to/NotoSansKR-Bold.ttf rpg3d-src/build.sh
 ```bash
 godot --headless --path rpg-src -s tests/smoke.gd
 ```
+
+## 생각하는 동료들 (턴제 RPG)
+
+동료 셋이 성격, 관계, 기억에 따라 스스로 행동하는 턴제 RPG. 빌드 없는 HTML/CSS/JS.
+
+- 플레이(폰, PC): `https://bluelevel.github.io/ai-game-studio/companions/` (크롬 메뉴 → 홈 화면에 추가, 아이폰은 사파리 공유 → 홈 화면에 추가)
+- `companions/` — 게임. `rules.js` 규칙, `ai.js` 성격과 AI 연결, `ui.js` 화면, `fx.js` 동작과 효과음, `save.js` 저장
+- `companions-pc/` — 내장 AI로 하는 Windows용 실행 파일. `companions-pc/build.sh`가 게임과 묶어 zip을 만든다
+- 주소로 여는 버전에는 아직 AI가 연결되어 있지 않아 동료가 저장된 기본 행동으로 움직인다
+- 글꼴: Black Han Sans (SIL OFL 1.1), 한글 2350자로 줄여서 사용

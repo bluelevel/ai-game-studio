@@ -36,3 +36,11 @@
 - sw.js 는 /rpg/, /rpg3d/ 요청을 건드리지 않는다
 - 3D 버전은 폰(세로, 터치)과 PC(가로, 키보드·마우스) 둘 다 지원. 가로 화면이면 기준 크기 1280x720, 기술 막대가 아래 가운데로 간다. Windows 실행 파일은 export preset "Windows" (build/ 는 커밋하지 않음)
 - 평타는 분노·쿨다운·대상 제약 없이 쓸 수 있어야 한다 (휘두르는 동작 시간만 제한)
+
+## 생각하는 동료들 (companions/, companions-pc/)
+복불복과 별개인 혼자 하는 턴제 RPG. 동료 셋이 성격·관계·기억을 보고 스스로 행동한다. 빌드 없는 순수 HTML/CSS/JS.
+- 원본은 companions/ 하나. 폰(GitHub Pages)과 PC(companions-pc/build.sh로 zip)가 같은 파일을 쓴다
+- 합법 행동·피해·호감도는 rules.js가 정하고, AI는 그중에서 고르고 말만 한다. AI가 없으면 ai.js의 기본 행동(fallback)으로 움직인다
+- 폰 세로 화면은 스크롤 없는 한 화면 + 아래 탭(style.css의 portrait 구역, ui.js의 tab). 폭 412px와 작은 아이폰 375x553에서 확인한다
+- 파일을 추가하면 companions/sw.js의 FILES에 넣고 CACHE 숫자를 올린다. 캐시와 localStorage는 bluelevel.github.io 전체가 함께 쓰므로 이름 앞에 companions-, party- 를 붙인다
+- 루트 sw.js는 /companions/ 요청을 건드리지 않는다
