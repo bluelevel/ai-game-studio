@@ -410,6 +410,22 @@ function goHome() {
   renderPlayers();
   window.scrollTo(0, 0);
 }
+// 폰의 뒤로가기(버튼·제스처)로 앱이 꺼지지 않고 홈으로 오게: 홈에서 다른 화면으로 들어갈 때
+// 방문 기록을 한 칸 쌓고, 뒤로 가면 그 칸을 빼면서 홈을 보여 준다. 화면의 ← 버튼도 같은 길을 쓴다.
+let leaving = false;                                         // 두 번 눌러 앱 밖까지 나가지 않게
+function enter() { if (!(history.state && history.state.sub)) history.pushState({ sub: true }, ''); }
+function leave() {
+  if (leaving) return;
+  if (history.state && history.state.sub) { leaving = true; history.back(); } else goHome();
+}
+window.addEventListener('popstate', () => {
+  leaving = false;
+  // 브라우저의 '앞으로'로 다시 들어온 칸은 홈으로 취급한다
+  if (history.state && history.state.sub) history.replaceState(null, '');
+  goHome();
+});
+if (history.state && history.state.sub) history.replaceState(null, '');   // 게임 중 새로고침하면 홈부터 시작
+
 function startGame(id) {
   runToken++;
   currentGame = id;
@@ -423,9 +439,11 @@ function startGame(id) {
 }
 $('.games').addEventListener('click', (e) => {
   const card = e.target.closest('[data-game]');
-  if (card) startGame(card.dataset.game);
+  if (!card) return;
+  enter();
+  startGame(card.dataset.game);
 });
-$('#back').addEventListener('click', goHome);
+$('#back').addEventListener('click', leave);
 
 /* ================= 기록 화면 ================= */
 let historyRange = 'all';                                    // all | 7 | 30
@@ -529,12 +547,13 @@ $('#h-body').addEventListener('toggle', (e) => {                // 펼침 상태
   if (d) { if (e.target.open) openDays.add(d); else openDays.delete(d); }
 }, true);
 $('#open-history').addEventListener('click', () => {
+  enter();
   homeEl.hidden = true;
   historyEl.hidden = false;
   renderHistory();
   window.scrollTo(0, 0);
 });
-$('#h-back').addEventListener('click', goHome);
+$('#h-back').addEventListener('click', leave);
 
 // 결과 공개 — 판이 멈춘 모습을 잠깐 보여 준 뒤 당첨자 색으로 화면 전체를 덮는다
 function showResult(who) {
@@ -573,7 +592,7 @@ function showResult(who) {
     el.addEventListener('click', (e) => {
       const act = e.target.dataset.act;
       if (act === 'again') startGame(currentGame);
-      if (act === 'home') goHome();
+      if (act === 'home') leave();
     });
     stage.appendChild(el);
   }, 1100);
@@ -600,6 +619,34 @@ function drawAvatar(ctx, x, y, r, p, alpha = 1) {
   ctx.textBaseline = 'middle';
   ctx.fillText(face(p), x, y + r * 0.08);
   ctx.restore();
+}
+
+// 캔버스 위 이름표 — 폭(max)에 맞게 글씨를 줄이고(최소 11px), 그래도 넘치면 … 로 줄인다
+function drawName(ctx, x, y, p, px, max, W = Infinity) {
+  let text = pname(p);
+  const font = () => { ctx.font = `800 ${px}px system-ui, sans-serif`; };
+  ctx.save();
+  font();
+  while (px > 11 && ctx.measureText(text).width > max) { px--; font(); }
+  if (ctx.measureText(text).width > max) {
+    const ch = [...text];
+    while (ch.length > 1 && ctx.measureText(`${ch.join('')}…`).width > max) ch.pop();
+    text = `${ch.join('')}…`;
+  }
+  const w = ctx.measureText(text).width;
+  if (W < Infinity) x = Math.max(w / 2 + 6, Math.min(W - w / 2 - 6, x));   // 화면 가장자리에서 잘리지 않게
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.lineJoin = 'round';
+  ctx.strokeStyle = '#14122b'; ctx.lineWidth = 4;
+  ctx.strokeText(text, x, y);
+  ctx.fillStyle = '#ffffff';
+  ctx.fillText(text, x, y);
+  ctx.restore();
+}
+// 시작 버튼까지 한 화면에 들어오는 캔버스 높이
+function fitHeight(canvas, min, max) {
+  canvas.style.height = '0px';
+  const rest = $('#app').getBoundingClientRect().height;
+  return Math.round(Math.max(min, Math.min(max, window.innerHeight - rest)));
 }
 
 /* ================= 1. 사다리 타기 ================= */
@@ -696,18 +743,21 @@ function ladderGame(token) {
   let started = false, finished = false;
 
   stage.innerHTML = `
-    <p class="turn" id="l-msg">자리는 무작위로 정했어요 · 다 같이 출발!</p>
+    <p class="turn" id="l-msg">자리는 무작위 · 다 같이 출발!</p>
     <div class="board"><canvas id="ladder"></canvas></div>
     <button class="btn primary big" id="l-go">출발!</button>`;
   const msg = $('#l-msg');
   const W = $('.board', stage).clientWidth;                // 테두리 안쪽 폭 — 화면에 보이는 폭과 같아야 찌그러지지 않는다
-  const H = Math.max(420, Math.min(600, Math.round(window.innerHeight * 0.62)));
+  const H = fitHeight($('#ladder'), 340, 600);
   const ctx = setupCanvas($('#ladder'), W, H);
   const ar = n <= 5 ? 20 : n <= 7 ? 17 : 14;              // 캐릭터 반지름 — 인원이 적을수록 크게
   const padX = ar + 12;
-  const top = ar * 2 + 22, bot = H - (ar * 2 + 26);
+  const rows = n <= 4 ? 1 : 2;                            // 이름 줄 수 — 5명부터는 두 줄로 엇갈려 놓는다
+  const top = ar * 2 + 22 + rows * 17, bot = H - (ar * 2 + 26);
   const labelPx = n <= 5 ? 16 : n <= 7 ? 14 : 12;
   const X = (c) => padX + (c * (W - 2 * padX)) / (n - 1);
+  const gapX = (W - 2 * padX) / (n - 1);
+  const nameMax = (c) => (c === 0 || c === n - 1 ? (gapX * rows) / 2 + padX - 5 : gapX * rows - 6);
   // 늘어날 때는 위쪽 사다리가 줄어들며 아래에 새 칸이 생긴다
   const Y = (l) => (l < 0 ? top : Math.min(bot, top + ((l + 1) * (bot - top)) / (BASE + EXTRA * ext + 1)));
 
@@ -779,6 +829,7 @@ function ladderGame(token) {
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     for (let c = 0; c < n; c++) {
       drawAvatar(ctx, X(c), ar + 8, ar, taken[c], started ? 0.3 : 1);   // 출발한 캐릭터는 흐리게
+      drawName(ctx, X(c), ar * 2 + 20 + (c % rows) * 17, taken[c], 15, nameMax(c), W);
       const by = H - (ar + 12);
       if (!started) {                                                    // 출발 전에는 상자
         ctx.font = `${Math.round(ar * 1.5)}px system-ui, sans-serif`;
@@ -881,7 +932,9 @@ function rouletteGame(token) {
   const pointer = $('.pointer', stage);
   const C = size / 2;
   const R = C - 22;                                   // 판 반지름 (바깥은 전구 테두리)
-  const fr = Math.min(28, R * Math.sin(a / 2) * 0.5); // 칸 안 얼굴 크기
+  const FACE_R = R * 0.7;                             // 가운데에서 얼굴까지 거리
+  const fr = Math.min(28, FACE_R * Math.sin(a / 2) * 0.58);           // 칸 안 얼굴 크기
+  const nameMax = Math.min(96, 2 * FACE_R * Math.sin(a / 2) - 4);     // 이름표 폭 (옆 칸과 안 겹치게)
 
   // 안 변하는 부분은 미리 한 번만 그려 두고, 매 프레임에는 붙이기만 한다
   const dpr = window.devicePixelRatio || 1;
@@ -916,6 +969,8 @@ function rouletteGame(token) {
     g.fillStyle = '#16122e';
     g.fillText(face(i), fs / 2, fs / 2 + fr * 0.08);
   }));
+  const tw = Math.ceil(nameMax + 6);
+  const tags = faces.map((_, i) => layer(tw, 22, (g) => drawName(g, tw / 2, 11, i, 15, nameMax)));   // 이름표
   // 입체감을 주는 가장자리 그늘과 가운데 축
   const cover = layer(size, size, (g) => {
     const shade = g.createRadialGradient(C, C, R * 0.55, C, C, R);
@@ -937,7 +992,9 @@ function rouletteGame(token) {
     }
     for (let i = 0; i < n; i++) {
       const am = rot - Math.PI / 2 + (i + 0.5) * a;
-      ctx.drawImage(faces[i], C + R * 0.64 * Math.cos(am) - fs / 2, C + R * 0.64 * Math.sin(am) - fs / 2, fs, fs);
+      const x = C + FACE_R * Math.cos(am), y = C + FACE_R * Math.sin(am) - 6;
+      ctx.drawImage(faces[i], x - fs / 2, y - fs / 2, fs, fs);
+      ctx.drawImage(tags[i], x - tw / 2, y + fr - 2, tw, 22);
     }
     ctx.drawImage(cover, 0, 0, size, size);
   }
@@ -1062,25 +1119,26 @@ function raceProgress(pts, t) {
 
 function raceGame(token) {
   const n = state.players.length;
-  const chip = n <= 6 ? 34 : n <= 8 ? 28 : 22;        // 순위표 얼굴 크기
   stage.innerHTML = `
-    <div class="rankbar" id="g-rank" style="--s:${chip}px"></div>
+    <div class="rankbar" id="g-rank" style="--cols:${n <= 5 ? n : Math.ceil(n / 2)}"></div>
     <div class="board track"><canvas id="track"></canvas></div>
-    <p class="turn" id="g-msg">트랙 한 바퀴 · 꼴찌가 당첨</p>
-    <button class="btn primary big" id="g-go">출발!</button>`;
+    <p class="turn" id="g-msg" hidden></p>
+    <button class="btn primary big" id="g-go">출발! · 꼴찌가 당첨</button>`;
   const msg = $('#g-msg');
   const rankbar = $('#g-rank');
   const W = $('.board', stage).clientWidth;
-  const H = Math.max(480, Math.min(580, Math.round(window.innerHeight * 0.6)));
+  showRanks(state.players.map((_, p) => p));              // 순위표 높이까지 잡힌 뒤에 재야 한다
+  const H = fitHeight($('#track'), 340, 580);
   const ctx = setupCanvas($('#track'), W, H);
 
   // 트랙 모양: 세로로 긴 운동장 (양옆 직선 + 위아래 반원). 오른쪽 직선 가운데가 결승선이고 시계 반대
   // 방향으로 돈다. 실제 육상 트랙처럼 모두 같은 거리(1번 레인 한 바퀴)를 달리도록, 바깥 레인일수록
   // 출발점이 앞에 있다 (계단식 출발). 결승선은 모두 같다.
-  const laneW = n <= 4 ? 28 : n <= 6 ? 22 : n <= 8 ? 17 : 14;
-  const ar = Math.min(18, laneW * 0.72);                  // 캐릭터 반지름
   const cx = W / 2, cy = H / 2;
-  const rOut = W / 2 - 10, rIn = rOut - laneW * n;
+  const rOut = Math.min(W / 2 - 10, H / 2 - 40);          // 낮은 화면에서도 직선 구간이 남게
+  const laneW = Math.min(n <= 4 ? 28 : n <= 6 ? 22 : n <= 8 ? 17 : 14, (rOut - 16) / n);
+  const ar = Math.min(18, laneW * 0.72);                  // 캐릭터 반지름
+  const rIn = rOut - laneW * n;
   const h = Math.max(30, H / 2 - 10 - rOut);              // 직선 길이의 절반
   const laneR = (p) => rIn + (p + 0.5) * laneW;           // 참가자 p 의 레인 가운데 반지름 (p=0 이 1번 안쪽 레인)
   const lapOf = (r) => 4 * h + 2 * Math.PI * r;           // 그 레인 한 바퀴 길이
@@ -1200,13 +1258,14 @@ function raceGame(token) {
   }
   // 위쪽 순위표: 들어온 사람은 등수 고정, 달리는 사람은 지금 위치 순
   function showRanks(list, last = -1) {
-    rankbar.innerHTML = list.map((p, r) => `<span class="${p === last ? 'last' : ''}"><i>${p === last ? '꼴찌' : r + 1}</i>${avatar(p)}</span>`).join('');
+    rankbar.innerHTML = list.map((p, r) => `<span class="${p === last ? 'last' : ''}"><i>${p === last ? '꼴찌' : r + 1}</i>${avatar(p)}<b>${esc(pname(p))}</b></span>`).join('');
   }
-  showRanks(state.players.map((_, p) => p));
   draw();
 
   $('#g-go').addEventListener('click', (e) => {
     e.currentTarget.remove();
+    msg.textContent = '출발!';
+    msg.hidden = false;
     sfx.go();
     sfx.music(SONGS.race, token);
     const plan = buildRace(n);
@@ -1274,16 +1333,16 @@ const chairOf = (plan, n, p) => (p === plan.loser ? -1 : (p - plan.loser + n) % 
 function chairsGame(token) {
   const n = state.players.length;
   stage.innerHTML = `
-    <p class="turn" id="c-msg">음악이 멈추면 의자로 · 못 앉으면 당첨</p>
+    <p class="turn" id="c-msg">멈추면 앉기 · 못 앉으면 당첨</p>
     <div class="board"><canvas id="chairs"></canvas></div>
     <button class="btn primary big" id="c-go">음악 시작!</button>`;
   const msg = $('#c-msg');
   const W = $('.board', stage).clientWidth;
-  const H = Math.min(W, 400);
+  const H = fitHeight($('#chairs'), 300, Math.min(W, 400));
   const ctx = setupCanvas($('#chairs'), W, H);
   const cx = W / 2, cy = H / 2;
   const ar = n <= 5 ? 24 : n <= 7 ? 20 : 17;                     // 캐릭터 반지름
-  const rp = Math.min(cx, cy) - ar - 8;                          // 도는 원
+  const rp = Math.min(cx, cy) - ar - 18;                         // 도는 원
   const rc = rp * 0.5;                                           // 의자 원
   const cs = n > 2 ? Math.min(ar * 1.05, rc * Math.sin(Math.PI / (n - 1)) * 0.85) : ar * 1.05;   // 의자 크기
   const OMEGA = TAU / 3600;                                      // 한 바퀴 3.6초
@@ -1317,6 +1376,8 @@ function chairsGame(token) {
     ctx.fillText(note, cx, cy);
     for (let p = 0; p < n; p++) if (seated[p]) drawAvatar(ctx, pos[p][0], pos[p][1], ar * 0.92, p);
     for (let p = 0; p < n; p++) if (!seated[p]) drawAvatar(ctx, pos[p][0], pos[p][1], ar, p);
+    const seatMax = n > 2 ? Math.max(40, 2 * rc * Math.sin(Math.PI / (n - 1)) - 4) : 90;   // 앉으면 옆 사람과 가까워 이름 폭을 줄인다
+    for (let p = 0; p < n; p++) drawName(ctx, pos[p][0], pos[p][1] + ar + 6, p, 15, seated[p] ? Math.min(90, seatMax) : 90, W);
   }
 
   // 시작 전 모습: 아무 계획이나 써서 자리만 보여 준다 (결과와 무관)
@@ -1606,8 +1667,8 @@ function allGame(token) {
       await sleep(k < 2 ? (fast ? 300 : 420) : 160);
     }
   }
-  function show(alive, hs) {
-    alive.forEach((p, i) => { const el = handOf(p); el.textContent = HAND[hs[i]]; el.classList.remove('shake', 'pop'); void el.offsetWidth; el.classList.add('pop'); });
+  function show(alive, hs, pop = true) {
+    alive.forEach((p, i) => { const el = handOf(p); el.textContent = HAND[hs[i]]; el.classList.remove('shake', 'pop'); if (pop) { void el.offsetWidth; el.classList.add('pop'); } });
   }
 
   go.addEventListener('click', async () => {
@@ -1617,14 +1678,32 @@ function allGame(token) {
     if (!playing) { playing = true; sfx.music(SONGS.rpsall, token); }  // 첫 판부터 결과까지 음악
     sfx.musicRate(R.alive.length === 2 ? 1.15 : 1);                     // 둘만 남으면 조금 빨라진다
     cards.forEach((c) => c.classList.remove('lose'));
-    for (let i = 0; i < R.ties.length; i++) {
+    // 사람이 많으면 비김이 수십 번 이어지기도 한다. 앞의 두 번(깜짝 비김이면 세 번)만 구호를 외치고,
+    // 나머지는 실제로 나온 손을 빠르게 넘겨 보여 준다 (길어도 3초쯤). 뽑힌 손은 그대로라 승부와 무관하다.
+    const slow = Math.min(R.ties.length, Math.max(2, R.dramaTies));
+    for (let i = 0; i < slow; i++) {
       await chant(R.alive, i >= 2);
       if (token !== runToken) return;
       show(R.alive, R.ties[i]);
       const note = tieNote(i, R.dramaTies);
       msg.innerHTML = note.html;
       if (note.big) { sfx.twist(); buzz([60, 40, 60]); } else sfx.step();
-      await sleep(i >= 2 && !note.big ? 800 : 1100);
+      await sleep(1100);
+    }
+    const rest = R.ties.length - slow;
+    if (rest > 0) {
+      const frames = Math.min(rest, 20);
+      const wait = Math.min(450, 2600 / frames);
+      for (let f = 1; f <= frames; f++) {
+        const k = slow + Math.round((rest * f) / frames);                 // 지금까지 비긴 횟수
+        show(R.alive, R.ties[k - 1], false);
+        msg.innerHTML = `<b>계속 비김!</b> ${k}번째`;
+        sfx.tick();
+        await sleep(wait);
+        if (token !== runToken) return;
+      }
+      await sleep(500);
+      if (token !== runToken) return;
     }
     await chant(R.alive, R.ties.length >= 2);
     if (token !== runToken) return;

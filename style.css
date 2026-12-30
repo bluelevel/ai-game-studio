@@ -183,7 +183,10 @@ input::placeholder { color: #736ea6; font-weight: 600; }
 .game-head { display: flex; align-items: center; gap: 8px; margin-bottom: 14px; }
 .game-head h2 { font-size: 24px; font-weight: 900; }
 
-#stage { display: grid; gap: 16px; }
+#stage { display: flex; flex-direction: column; gap: 16px; }
+/* 화면이 낮은 폰에서도 시작 버튼은 늘 보이게 */
+#stage > .btn.big { position: sticky; bottom: calc(env(safe-area-inset-bottom) + 12px); z-index: 2; flex: none; }
+#stage > .btn.big:disabled { opacity: 1; filter: brightness(.45); }
 .turn {
   background: var(--panel); border: 1px solid var(--line); border-radius: 14px;
   padding: 16px 14px; text-align: center; font-size: 19px; font-weight: 700; min-height: 60px;
@@ -252,11 +255,13 @@ canvas { display: block; width: 100%; }
 
 /* ---------- 달리기 경주 ---------- */
 .rankbar {
-  display: flex; justify-content: space-around; align-items: center;
-  background: var(--panel); border: 1px solid var(--line); border-radius: 16px; padding: 8px 6px; min-height: 52px;
+  display: grid; grid-template-columns: repeat(var(--cols), minmax(0, 1fr)); gap: 6px 2px;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 16px; padding: 8px 4px; --s: 28px;
 }
-.rankbar span { display: inline-flex; align-items: center; gap: 3px; }
+.rankbar span { min-width: 0; }
+.rankbar > span { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 1px 4px; }
 .rankbar i { font-style: normal; font-weight: 900; font-size: 14px; color: var(--muted); }
+.rankbar b { width: 100%; text-align: center; font-size: 13px; line-height: 1.25; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rankbar .last i { color: #ff4d4d; }
 .track { padding: 0; overflow: hidden; }
 
@@ -307,3 +312,21 @@ canvas { display: block; width: 100%; }
 .few .rp .hand { font-size: 58px; }
 .rp.out { opacity: .3; }
 .rp.lose { border-color: #ff4d4d; }
+
+/* ---------- 작은 폰 ---------- */
+@media (max-width: 400px) {
+  #players { grid-template-columns: repeat(3, minmax(0, 1fr)); }   /* 6글자 이름이 잘리지 않게 */
+  #players input { font-size: 16px; }
+  .rps-circle:not(.few) { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+  .rps-circle:not(.few) .nm { font-size: 13px; letter-spacing: -.5px; }
+  .rankbar b { font-size: 12px; letter-spacing: -.5px; }
+}
+@media (max-height: 760px) {
+  .rp { position: relative; padding: 6px 2px; gap: 2px; }
+  .rp .av { --s: 36px; }
+  .rp .hand { font-size: 34px; }
+  .rp .tag { position: absolute; top: 6px; right: 6px; min-height: 0; }
+  .few .rp { padding: 10px 6px; }
+  .few .rp .av { --s: 56px; }
+  .few .rp .hand { font-size: 50px; }
+}
